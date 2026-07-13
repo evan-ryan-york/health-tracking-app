@@ -1,4 +1,11 @@
-import { describe, it, expect } from "vitest";
+// The client seam: what it sends, what it accepts back, and how it fails.
+//
+// The model's judgement is not under test here — a mocked fetch stands in for the
+// route handlers. What is under test is everything the app depends on regardless
+// of what the model says: the request shape, the validation that guards the store
+// (PRD §19), and the error copy the retry UI shows.
+
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   AI_ERRORS,
   checkClarification,
@@ -7,178 +14,253 @@ import {
   recommendMeal,
 } from "./ai";
 
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** Queue a 200 with this JSON body. */
+const ok = (body: unknown) =>
+  fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => body });
+
+/** Queue a route-level failure, the way aiRoute reports one. */
+const fails = (status: number, error: string) =>
+  fetchMock.mockResolvedValue({ ok: false, status, json: async () => ({ error }) });
+
+/** The body of the single request that was made. */
+const sentBody = (): Record<string, unknown> =>
+  JSON.parse(fetchMock.mock.calls[0][1].body as string);
+
+const sentUrl = (): string => fetchMock.mock.calls[0][0] as string;
+
+const VALID_ITEM = {
+  name: "scrambled eggs",
+  quantity: 2,
+  unit: "large eggs",
+  preparation: "cooked with butter",
+  calories: 180,
+  proteinGrams: 12,
+  carbohydrateGrams: 1,
+  fatGrams: 14,
+  confidence: "medium",
+};
+
+const VALID_ESTIMATE = {
+  mealType: "breakfast",
+  items: [VALID_ITEM],
+  assumptions: ["Assumed 1 tsp butter"],
+};
+
+const VALID_RECO = {
+  title: "Baked salmon with sweet potato",
+  description: "A high-protein plate that leaves room for a snack.",
+  ingredients: ["salmon fillet", "sweet potato"],
+  portions: ["6 oz salmon", "1 medium sweet potato"],
+  estimatedNutrition: {
+    calories: 590,
+    proteinGrams: 44,
+    carbohydrateGrams: 48,
+    fatGrams: 24,
+  },
+  rationale: "You have 1200 kcal and 80 g protein left today.",
+};
+
 describe("interpretGoal", () => {
-  it.each([
-    ["I want to lose about ten pounds without feeling exhausted", "lose_weight_gradually"],
-    ["feel lighter", "lose_weight_gradually"],
-    ["put on some muscle", "gain_muscle_gradually"],
-    ["I want to bulk up", "gain_muscle_gradually"],
-    ["gain a bit of size", "gain_muscle_gradually"],
-    ["improve my cardio", "improve_general_fitness"],
-    ["train for endurance", "improve_general_fitness"],
-    ["general fitness please", "improve_general_fitness"],
-    ["stay exactly where I am", "maintain_weight"],
-    ["", "maintain_weight"],
-  ])("maps %j to %s", async (text, expected) => {
-    await expect(interpretGoal(text)).resolves.toBe(expected);
+  it("posts the text to the goal route and returns the structured goal", async () => {
+    ok({ goal: "lose_weight_gradually" });
+
+    await expect(interpretGoal("I want to feel lighter")).resolves.toBe(
+      "lose_weight_gradually",
+    );
+    expect(sentUrl()).toBe("/api/ai/goal");
+    expect(sentBody()).toEqual({ text: "I want to feel lighter" });
   });
 
-  it("is case-insensitive", async () => {
-    await expect(interpretGoal("LOSE WEIGHT")).resolves.toBe("lose_weight_gradually");
+  it("rejects a goal outside the four supported ones", async () => {
+    ok({ goal: "become_a_wizard" });
+    await expect(interpretGoal("magic")).rejects.toThrow(AI_ERRORS.badFormat);
   });
 });
 
 describe("checkClarification", () => {
-  it("asks for clarification when the description has no quantities", async () => {
+  it("returns the questions the route asked for", async () => {
+    ok({
+      needsClarification: true,
+      questions: ["How big was the portion?", "Any oil or butter?"],
+    });
+
     const r = await checkClarification("chicken and rice");
     expect(r.needsClarification).toBe(true);
-    expect(r.questions.length).toBeGreaterThanOrEqual(2);
+    expect(r.questions).toHaveLength(2);
+    expect(sentUrl()).toBe("/api/ai/clarify");
   });
 
-  it.each(["about half a plate of spaghetti", "some pasta with 200g sauce", "a bit of steak"])(
-    "asks for clarification when the description hedges: %j",
-    async (text) => {
-      await expect(checkClarification(text)).resolves.toMatchObject({
-        needsClarification: true,
-      });
-    },
-  );
+  it("never passes on more than three questions (PRD §9)", async () => {
+    ok({ needsClarification: true, questions: ["a?", "b?", "c?", "d?", "e?"] });
 
-  it("never asks more than three questions (PRD §9)", async () => {
     const r = await checkClarification("some food");
-    expect(r.questions.length).toBeLessThanOrEqual(3);
+    expect(r.questions).toEqual(["a?", "b?", "c?"]);
   });
 
-  it("skips clarification when the description is already specific", async () => {
-    const r = await checkClarification("150g grilled chicken breast and 1 cup of white rice");
-    expect(r).toEqual({ needsClarification: false, questions: [] });
-  });
+  it("treats 'needs clarification' with no questions as nothing to ask", async () => {
+    ok({ needsClarification: true, questions: [] });
 
-  it("returns non-empty question strings when it does ask", async () => {
-    const r = await checkClarification("some chicken");
-    expect(r.questions.every((q) => typeof q === "string" && q.trim().length > 0)).toBe(true);
+    await expect(checkClarification("150g chicken, 1 cup rice")).resolves.toEqual({
+      needsClarification: false,
+      questions: [],
+    });
   });
 });
 
 describe("estimateMeal", () => {
   const base = { clarificationAnswers: "", selectedMealType: "unspecified" as const };
 
-  it("returns the egg breakfast items when the text mentions eggs", async () => {
+  it("sends the description, answers and meal type, and returns typed items", async () => {
+    ok(VALID_ESTIMATE);
+
     const r = await estimateMeal({
-      ...base,
-      text: "Two scrambled eggs, toast with butter, and a large coffee with milk",
+      text: "  Two scrambled eggs  ",
+      clarificationAnswers: "Q: Portion? A: palm-sized",
+      selectedMealType: "breakfast",
     });
+
+    expect(sentUrl()).toBe("/api/ai/estimate");
+    expect(sentBody()).toEqual({
+      text: "Two scrambled eggs", // trimmed
+      clarificationAnswers: "Q: Portion? A: palm-sized",
+      selectedMealType: "breakfast",
+    });
+
     expect(r.mealType).toBe("breakfast");
-    expect(r.items.map((i) => i.name)).toContain("scrambled eggs");
-    expect(r.assumptions.length).toBeGreaterThan(0);
-  });
-
-  it("returns the burrito-bowl items when the text mentions a burrito bowl", async () => {
-    const r = await estimateMeal({
-      ...base,
-      text: "Chicken burrito bowl with rice, black beans, cheese, salsa, and guacamole",
-    });
-    expect(r.mealType).toBe("lunch");
-    expect(r.items.map((i) => i.name)).toContain("grilled chicken");
-  });
-
-  it("falls back to a generic multi-item estimate for anything else", async () => {
-    const r = await estimateMeal({ ...base, text: "a bowl of pho" });
-    expect(r.items.length).toBeGreaterThanOrEqual(2);
-    expect(r.items.length).toBeLessThanOrEqual(3);
+    expect(r.items[0].name).toBe("scrambled eggs");
+    expect(r.assumptions).toEqual(["Assumed 1 tsp butter"]);
   });
 
   it("gives every item a unique id and integer macros", async () => {
-    const r = await estimateMeal({ ...base, text: "a plate of spaghetti" });
+    ok({
+      ...VALID_ESTIMATE,
+      items: [
+        { ...VALID_ITEM, calories: 180.4, proteinGrams: 12.6 },
+        { ...VALID_ITEM, name: "toast" },
+      ],
+    });
+
+    const r = await estimateMeal({ ...base, text: "eggs on toast" });
     const ids = r.items.map((i) => i.id);
     expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.every(Boolean)).toBe(true);
+
     for (const it of r.items) {
       expect(Number.isInteger(it.calories)).toBe(true);
       expect(Number.isInteger(it.proteinGrams)).toBe(true);
-      expect(Number.isInteger(it.carbohydrateGrams)).toBe(true);
-      expect(Number.isInteger(it.fatGrams)).toBe(true);
       expect(["low", "medium", "high"]).toContain(it.confidence);
     }
+    expect(r.items[0].calories).toBe(180);
+    expect(r.items[0].proteinGrams).toBe(13);
   });
 
-  it("lets an explicit meal-type selection win over the inferred one", async () => {
-    const r = await estimateMeal({
-      ...base,
-      text: "Two scrambled eggs on toast", // would infer breakfast
-      selectedMealType: "dinner",
-    });
-    expect(r.mealType).toBe("dinner");
+  it("drops an empty preparation rather than showing a blank one", async () => {
+    ok({ ...VALID_ESTIMATE, items: [{ ...VALID_ITEM, preparation: "" }] });
+
+    const r = await estimateMeal({ ...base, text: "eggs" });
+    expect(r.items[0].preparation).toBeUndefined();
   });
 
-  it("rejects an empty description with the plan's copy", async () => {
+  it("rejects an estimate with no items", async () => {
+    ok({ ...VALID_ESTIMATE, items: [] });
+    await expect(estimateMeal({ ...base, text: "a bowl of pho" })).rejects.toThrow(
+      AI_ERRORS.incomplete,
+    );
+  });
+
+  it("rejects nonsense macros rather than storing them", async () => {
+    ok({ ...VALID_ESTIMATE, items: [{ ...VALID_ITEM, calories: -50 }] });
+    await expect(estimateMeal({ ...base, text: "eggs" })).rejects.toThrow(
+      AI_ERRORS.badFormat,
+    );
+  });
+
+  it("rejects an empty description without calling the route", async () => {
     await expect(estimateMeal({ ...base, text: "   " })).rejects.toThrow(AI_ERRORS.emptyMeal);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the route's error copy", async () => {
+    fails(502, AI_ERRORS.incomplete);
+    await expect(estimateMeal({ ...base, text: "eggs" })).rejects.toThrow(
+      AI_ERRORS.incomplete,
+    );
+  });
+
+  it("reports a network failure as unreadable", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    await expect(estimateMeal({ ...base, text: "eggs" })).rejects.toThrow(
+      AI_ERRORS.unreadable,
+    );
   });
 
   it("throws on the FAILTEST token so the error/retry path stays reachable", async () => {
-    await expect(
-      estimateMeal({ ...base, text: "eggs FAILTEST" }),
-    ).rejects.toThrow(AI_ERRORS.incomplete);
+    await expect(estimateMeal({ ...base, text: "eggs FAILTEST" })).rejects.toThrow(
+      AI_ERRORS.incomplete,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
 describe("recommendMeal", () => {
-  const remaining = { calories: 1200, protein: 80, carbs: 150, fat: 40 };
   const base = {
-    remaining,
+    remaining: { calories: 1200, protein: 80, carbs: 150, fat: 40 },
     dietaryPreferences: ["no shellfish"],
     timeOfDay: "evening" as const,
   };
 
-  it("returns a fully populated recommendation", async () => {
-    const r = await recommendMeal(base);
-    expect(r.id).toBeTruthy();
-    expect(r.title).toBeTruthy();
-    expect(r.description).toBeTruthy();
-    expect(r.ingredients.length).toBeGreaterThan(0);
-    expect(r.portions.length).toBeGreaterThan(0);
-    expect(r.rationale).toBeTruthy();
-    expect(r.estimatedNutrition.calories).toBeGreaterThan(0);
-  });
+  it("sends the remaining macros, preferences and time of day", async () => {
+    ok(VALID_RECO);
 
-  it("references the remaining macros in its rationale", async () => {
     const r = await recommendMeal(base);
-    expect(r.rationale).toContain("1200");
-    expect(r.rationale).toContain("80");
-  });
 
-  it("returns a visibly different meal when feedback mentions salmon", async () => {
-    const first = await recommendMeal(base);
-    const refined = await recommendMeal({
-      ...base,
-      previous: first,
-      feedback: "I have salmon in the fridge",
+    expect(sentUrl()).toBe("/api/ai/recommend");
+    expect(sentBody()).toMatchObject({
+      remaining: { calories: 1200, protein: 80, carbs: 150, fat: 40 },
+      dietaryPreferences: ["no shellfish"],
+      timeOfDay: "evening",
+      previous: null,
     });
-    expect(refined.title).not.toBe(first.title);
-    expect(refined.title.toLowerCase()).toContain("salmon");
+
+    expect(r.id).toBeTruthy();
+    expect(r.title).toBe(VALID_RECO.title);
+    expect(r.rationale).toContain("1200");
+    expect(r.userFeedbackHistory).toEqual([]);
   });
 
-  it("returns a vegetarian meal when feedback asks for one", async () => {
+  it("sends the previous suggestion and feedback when refining", async () => {
+    ok(VALID_RECO);
     const first = await recommendMeal(base);
+
+    fetchMock.mockReset();
+    ok({ ...VALID_RECO, title: "Vegetarian lentil bowl" });
+
     const refined = await recommendMeal({
       ...base,
       previous: first,
       feedback: "make it vegetarian",
     });
-    expect(refined.title).not.toBe(first.title);
-    expect(refined.ingredients.join(" ").toLowerCase()).not.toContain("chicken");
-  });
 
-  it("still changes the suggestion for feedback it has no special case for", async () => {
-    const first = await recommendMeal(base);
-    const refined = await recommendMeal({
-      ...base,
-      previous: first,
-      feedback: "that is too much food",
+    expect(sentBody()).toMatchObject({
+      feedback: "make it vegetarian",
+      previous: { title: first.title },
     });
     expect(refined.title).not.toBe(first.title);
   });
 
-  it("records the feedback history across refinements", async () => {
+  it("accumulates the feedback history across refinements", async () => {
+    ok(VALID_RECO);
     const first = await recommendMeal(base);
     expect(first.userFeedbackHistory).toEqual([]);
 
@@ -197,9 +279,13 @@ describe("recommendMeal", () => {
     expect(again.userFeedbackHistory).toEqual(["make it vegetarian", "I have salmon"]);
   });
 
+  it("rejects a recommendation missing its portions", async () => {
+    ok({ ...VALID_RECO, portions: [] });
+    await expect(recommendMeal(base)).rejects.toThrow(AI_ERRORS.badFormat);
+  });
+
   it("throws on the FAILTEST token in feedback", async () => {
-    await expect(
-      recommendMeal({ ...base, feedback: "FAILTEST" }),
-    ).rejects.toThrow();
+    await expect(recommendMeal({ ...base, feedback: "FAILTEST" })).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

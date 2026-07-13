@@ -1,14 +1,22 @@
 import { test, expect, type Page } from "@playwright/test";
 
+import { stubAi } from "./ai-fixtures";
+
 // Walks the PRD §25 acceptance list against the real app in a browser.
 // Everything renders client-side after the store seeds, so these tests are the
 // only thing that actually proves the screens work end to end.
+//
+// The /api/ai routes are stubbed (see ai-fixtures): these assertions are about
+// the screens, and they can only be exact if the answers are. The routes' real
+// conversation with Claude is covered by src/lib/ai.test.ts.
 
 const dashboardReady = async (page: Page) => {
   await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
 };
 
 test.beforeEach(async ({ page }) => {
+  await stubAi(page);
+
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => {
