@@ -23,6 +23,11 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 
+// The AI seam now calls the /api/ai routes over the network. These tests are
+// about what survives a reload, not about what the model says, so they answer
+// from the deterministic fixture instead. The seam itself is covered in ai.test.ts.
+vi.mock("./ai", () => import("./ai.fixtures"));
+
 const wrapper = ({ children }: { children: ReactNode }) => (
   <MacroStoreProvider>{children}</MacroStoreProvider>
 );

@@ -14,6 +14,12 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 
+// These tests are about the store's orchestration — clarify then estimate, refine
+// changes the suggestion, a failure never wedges a busy flag — so the AI answers
+// from the deterministic fixture rather than over the network. The seam itself
+// (requests, validation, error copy) is covered in ai.test.ts.
+vi.mock("./ai", () => import("./ai.fixtures"));
+
 const wrapper = ({ children }: { children: ReactNode }) => (
   <MacroStoreProvider>{children}</MacroStoreProvider>
 );

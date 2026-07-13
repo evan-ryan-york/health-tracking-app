@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
+import { stubAi } from "./ai-fixtures";
 import { seedApp } from "./seed";
 
 // What survives a hard refresh, in a real browser.
@@ -8,6 +9,11 @@ import { seedApp } from "./seed";
 // and everything the user then enters has to come back. The last two start from a
 // returning user (seedApp) because deleting a meal and reloading an unsaved
 // estimate both need a history to act on.
+//
+// The tests that log a meal go through the AI seam, which now calls /api/ai. What
+// is under test is what persists, not what the model says, so those routes are
+// stubbed (see ai-fixtures) — otherwise these assertions would ride on a live
+// model's wording and latency.
 
 const dashboardReady = async (page: Page) => {
   await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
@@ -16,6 +22,8 @@ const dashboardReady = async (page: Page) => {
 const calories = (page: Page) => page.getByRole("region", { name: "Calories" });
 
 test.beforeEach(async ({ page }) => {
+  await stubAi(page);
+
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => {

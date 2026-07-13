@@ -2,7 +2,21 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-First, run the development server:
+The four AI features — goal interpretation, the clarification round, meal
+estimation and meal recommendations — call Claude from the server, so you need an
+Anthropic API key in `.env.local` at the repo root (not in `src/`, which Next.js
+does not read env files from):
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+The key is only ever read in `src/lib/ai-server.ts`, which imports `server-only`
+so an accidental client import fails the build rather than shipping the key to
+the browser. Without the key the app still runs; the AI calls fail and the UI
+shows its retry state.
+
+Then run the development server:
 
 ```bash
 npm run dev
