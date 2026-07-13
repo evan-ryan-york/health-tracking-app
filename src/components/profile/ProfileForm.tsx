@@ -20,9 +20,16 @@ const UNITS: { value: MeasurementSystem; label: string }[] = [
 
 export function ProfileForm({ state }: { state: MacroState }) {
   const { setProfileDraft, setUnit } = useMacroStore();
-  const { pd, unit } = state;
+  const { pd, unit, profileErrors } = state;
 
   const isImperial = unit === "imperial";
+
+  // Imperial spreads height across two inputs, so its error lives on the group
+  // rather than on a Field. Both halves point at the one message.
+  const heightErrorId = "pf-height-error";
+  const heightInvalid = profileErrors.height ? true : undefined;
+  const heightDescribedBy = profileErrors.height ? heightErrorId : undefined;
+  const heightBorder = profileErrors.height ? "border-error-text" : "border-line";
 
   return (
     <Card className="rounded-[18px] p-[22px]">
@@ -64,6 +71,7 @@ export function ProfileForm({ state }: { state: MacroState }) {
           value={pd.age}
           onChange={(e) => setProfileDraft({ age: e.target.value })}
           inputMode="numeric"
+          error={profileErrors.age}
         />
 
         <SelectField
@@ -80,6 +88,7 @@ export function ProfileForm({ state }: { state: MacroState }) {
           value={pd.weight}
           onChange={(e) => setProfileDraft({ weight: e.target.value })}
           inputMode="decimal"
+          error={profileErrors.weight}
         />
 
         <div>
@@ -96,7 +105,9 @@ export function ProfileForm({ state }: { state: MacroState }) {
                 inputMode="numeric"
                 placeholder="ft"
                 aria-label="Height, feet"
-                className="w-full rounded-field border-[1.5px] border-line bg-input px-2 py-2.5 text-center text-[15px]"
+                aria-invalid={heightInvalid}
+                aria-describedby={heightDescribedBy}
+                className={`w-full rounded-field border-[1.5px] ${heightBorder} bg-input px-2 py-2.5 text-center text-[15px]`}
               />
               <input
                 id="pf-height-in"
@@ -105,7 +116,9 @@ export function ProfileForm({ state }: { state: MacroState }) {
                 inputMode="numeric"
                 placeholder="in"
                 aria-label="Height, inches"
-                className="w-full rounded-field border-[1.5px] border-line bg-input px-2 py-2.5 text-center text-[15px]"
+                aria-invalid={heightInvalid}
+                aria-describedby={heightDescribedBy}
+                className={`w-full rounded-field border-[1.5px] ${heightBorder} bg-input px-2 py-2.5 text-center text-[15px]`}
               />
             </div>
           ) : (
@@ -114,8 +127,16 @@ export function ProfileForm({ state }: { state: MacroState }) {
               value={pd.heightCm}
               onChange={(e) => setProfileDraft({ heightCm: e.target.value })}
               inputMode="decimal"
-              className="w-full rounded-field border-[1.5px] border-line bg-input px-3 py-2.5 text-[15px]"
+              aria-invalid={heightInvalid}
+              aria-describedby={heightDescribedBy}
+              className={`w-full rounded-field border-[1.5px] ${heightBorder} bg-input px-3 py-2.5 text-[15px]`}
             />
+          )}
+
+          {profileErrors.height && (
+            <p id={heightErrorId} role="alert" className="mt-1.5 text-[13px] text-error-text">
+              {profileErrors.height}
+            </p>
           )}
         </div>
       </div>

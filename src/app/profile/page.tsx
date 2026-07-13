@@ -15,8 +15,10 @@ export default function ProfilePage() {
   if (!state) return <PageSkeleton />;
 
   // The preview tracks the form, not the saved profile, so the targets move as
-  // the user types. Blank fields fall back to neutral stand-ins.
-  const previewTargets = computeTargets(livePreviewProfile(state.pd, state.unit));
+  // the user types. An incomplete form previews as null — there is no honest
+  // target to show until we know who we are computing for.
+  const preview = livePreviewProfile(state.pd, state.unit);
+  const previewTargets = preview && computeTargets(preview);
 
   return (
     <>

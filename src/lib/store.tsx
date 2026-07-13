@@ -2,18 +2,20 @@
 
 // The app's single source of truth, and the seam a real backend swaps into.
 //
-// State lives in memory only — there is no persistence, so a refresh resets to
-// the seed. That is deliberate (PLAN §13.1): when a backend arrives, only this
-// file changes.
+// State is persisted to localStorage (see storage.ts), so a refresh restores the
+// user's profile, targets and meals. A user with nothing stored starts genuinely
+// empty — no profile, no meals, no targets — and the dashboard shows the "set up
+// your profile" empty state (PRD §16). The app never invents a person.
 //
 // Why an external store rather than useState:
 //
-//   Everything here depends on "now" — which meals count as today, what the
-//   entry timestamp defaults to. If the seed were built during render, a server
-//   in UTC and a browser in another timezone could disagree about what "today"
-//   is, and hydration would fail. So the store starts empty, `getServerSnapshot`
-//   returns null, and the seed is installed after mount. The first client render
-//   matches the server exactly; the data arrives immediately after.
+//   Everything here depends on things that exist only in the browser — the saved
+//   state, and "now" (which meals count as today, what the entry timestamp
+//   defaults to). If hydration ran during render, a server with no localStorage
+//   and a browser with one would disagree, and React would blow up. So the store
+//   starts null, `getServerSnapshot` returns null, and the saved state is loaded
+//   after mount. The first client render matches the server exactly; the data
+//   arrives immediately after.
 //
 //   It also means async actions can read the freshest state directly via
 //   getState() instead of closing over a possibly-stale render snapshot.
@@ -39,13 +41,16 @@ import {
   consumedOn,
   convertDraftUnits,
   draftToMetric,
+  hasProfileErrors,
   nowLocal,
   profileToDraft,
   remaining as remainingOf,
   rescaleItem,
   sumItems,
+  validateProfileDraft,
+  type ProfileErrors,
 } from "./nutrition";
-import { createSeedState } from "./seed";
+import { loadState, saveState, type PersistedState } from "./storage";
 import type {
   ClarifyRow,
   DraftFoodItem,
@@ -72,6 +77,8 @@ export interface MacroState {
   goalBusy: boolean;
   goalError: string;
   profileSaved: boolean;
+  /** Per-field errors, shown only after a save has been attempted. */
+  profileErrors: ProfileErrors;
 
   // meal entry
   entryText: string;
@@ -113,9 +120,16 @@ const toFoodItem = (it: DraftFoodItem): FoodItem => ({
   fatGrams: Number(it.fatGrams) || 0,
 });
 
-function createInitialState(now: Date): MacroState {
-  const { profile, targets, meals } = createSeedState(now);
-  const unit = profile.measurementSystem;
+/** What a user with nothing saved sees: no profile, no meals, no targets. */
+const EMPTY_STATE: PersistedState = {
+  profile: null,
+  targets: computeTargets(null),
+  meals: [],
+  unit: "imperial",
+};
+
+function createInitialState(now: Date, saved: PersistedState | null): MacroState {
+  const { profile, targets, meals, unit } = saved ?? EMPTY_STATE;
 
   return {
     profile,
@@ -125,7 +139,8 @@ function createInitialState(now: Date): MacroState {
     pd: profileToDraft(profile, unit),
     goalBusy: false,
     goalError: "",
-    profileSaved: true,
+    profileSaved: profile !== null,
+    profileErrors: {},
     entryText: "",
     entryMealType: "unspecified",
     entryWhen: nowLocal(),
@@ -175,17 +190,44 @@ export class MacroStore {
     for (const l of this.listeners) l();
   }
 
-  /** Install the seed. Idempotent, so React's double-invoked effects are harmless. */
+  /**
+   * Load the saved state, or start empty. Idempotent, so React's double-invoked
+   * effects are harmless. Must run after mount — never during render.
+   */
   init(now: Date = new Date()): void {
     if (this.state) return;
-    this.state = createInitialState(now);
+    this.state = createInitialState(now, loadState());
     this.emit();
   }
 
+  /**
+   * Every mutation funnels through here, which makes this the one place that has
+   * to write to storage. Only the persistent slice is compared and saved — a
+   * keystroke in the meal box changes `entryText` and nothing else, so it costs
+   * four reference checks and no write.
+   */
   private set(patch: Partial<MacroState>): void {
     if (!this.state) return;
-    this.state = { ...this.state, ...patch };
+
+    const before = this.state;
+    this.state = { ...before, ...patch };
+    if (this.persistentSliceChanged(before, this.state)) this.persist(this.state);
+
     this.emit();
+  }
+
+  private persistentSliceChanged(a: MacroState, b: MacroState): boolean {
+    return (
+      a.profile !== b.profile ||
+      a.targets !== b.targets ||
+      a.meals !== b.meals ||
+      a.unit !== b.unit
+    );
+  }
+
+  /** A refused write (quota, private mode) is not fatal: the session just won't outlive the tab. */
+  private persist(s: MacroState): void {
+    saveState({ profile: s.profile, targets: s.targets, meals: s.meals, unit: s.unit });
   }
 
   private update(fn: (s: MacroState) => Partial<MacroState>): void {
@@ -395,13 +437,36 @@ export class MacroStore {
 
   // ----- profile ------------------------------------------------------------
 
+  /**
+   * Errors appear on the first failed save, not while the user is still filling
+   * the form in — but once they are showing, they track every edit, so a field
+   * stops complaining the moment it is corrected.
+   */
+  private revalidate(pd: ProfileDraft, unit: MeasurementSystem, showing: boolean): ProfileErrors {
+    return showing ? validateProfileDraft(pd, unit) : {};
+  }
+
   setProfileDraft = (patch: Partial<ProfileDraft>): void =>
-    this.update((s) => ({ pd: { ...s.pd, ...patch } }));
+    this.update((s) => {
+      const pd = { ...s.pd, ...patch };
+      return {
+        pd,
+        profileErrors: this.revalidate(pd, s.unit, hasProfileErrors(s.profileErrors)),
+      };
+    });
 
   setUnit = (unit: MeasurementSystem): void =>
-    this.update((s) =>
-      s.unit === unit ? {} : { unit, pd: convertDraftUnits(s.pd, s.unit, unit) },
-    );
+    this.update((s) => {
+      if (s.unit === unit) return {};
+      const pd = convertDraftUnits(s.pd, s.unit, unit);
+      return {
+        unit,
+        pd,
+        // The bounds describe the same person, but the message must be in the
+        // units on screen — so re-run the check against the new system.
+        profileErrors: this.revalidate(pd, unit, hasProfileErrors(s.profileErrors)),
+      };
+    });
 
   interpretGoalFromText = async (): Promise<void> => {
     const s = this.state;
@@ -423,13 +488,25 @@ export class MacroStore {
   };
 
   saveProfile = (): void => {
+    const s0 = this.state;
+    if (!s0) return;
+
+    // Guard the formula's inputs. Mifflin-St Jeor will happily take a blank form
+    // as a 0 kg person and hand back a floor-clamped target that looks entirely
+    // legitimate on the dashboard, so nothing may reach it unvalidated.
+    const errors = validateProfileDraft(s0.pd, s0.unit);
+    if (hasProfileErrors(errors)) {
+      this.set({ profileErrors: errors });
+      return;
+    }
+
     this.update((s) => {
       const { weightKg, heightCm } = draftToMetric(s.pd, s.unit);
       const now = new Date().toISOString();
 
       const profile: UserProfile = {
         id: s.profile?.id ?? USER_ID,
-        age: Number(s.pd.age) || 30,
+        age: Number(s.pd.age),
         sexForCalculation: s.pd.sex,
         heightCm,
         weightKg,
@@ -445,7 +522,12 @@ export class MacroStore {
         updatedAt: now,
       };
 
-      return { profile, targets: computeTargets(profile), profileSaved: true };
+      return {
+        profile,
+        targets: computeTargets(profile),
+        profileSaved: true,
+        profileErrors: {},
+      };
     });
 
     this.navigate("/");

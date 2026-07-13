@@ -16,8 +16,9 @@ import {
   sameDay,
   sumItems,
   toLocalInput,
+  validateProfileDraft,
 } from "./nutrition";
-import type { DraftFoodItem, Meal, UserProfile } from "./types";
+import type { DraftFoodItem, Meal, ProfileDraft, UserProfile } from "./types";
 
 const baseProfile: UserProfile = {
   id: "u1",
@@ -405,21 +406,151 @@ describe("profileToDraft", () => {
   });
 });
 
-describe("livePreviewProfile", () => {
-  it("falls back to age 30 / 70 kg / 170 cm for blank fields", () => {
-    const p = livePreviewProfile(
-      { age: "", sex: "female", weight: "", heightCm: "", heightFt: "", heightIn: "", activityLevel: "lightly_active", fitnessGoal: "maintain_weight", goalText: "", diet: "" },
-      "metric",
-    );
-    expect(p).toMatchObject({ age: 30, weightKg: 70, heightCm: 170 });
+describe("validateProfileDraft", () => {
+  const draft = (over: Partial<ProfileDraft> = {}): ProfileDraft => ({
+    age: "34",
+    sex: "male",
+    weight: "80",
+    heightCm: "178",
+    heightFt: "",
+    heightIn: "",
+    activityLevel: "moderately_active",
+    fitnessGoal: "gain_muscle_gradually",
+    goalText: "",
+    diet: "",
+    ...over,
   });
 
-  it("uses the entered values when present", () => {
-    const p = livePreviewProfile(
-      { age: "34", sex: "male", weight: "80", heightCm: "178", heightFt: "", heightIn: "", activityLevel: "moderately_active", fitnessGoal: "gain_muscle_gradually", goalText: "", diet: "" },
+  it("accepts a complete, plausible profile", () => {
+    expect(validateProfileDraft(draft(), "metric")).toEqual({});
+  });
+
+  it("accepts a complete imperial profile", () => {
+    expect(
+      validateProfileDraft(
+        draft({ weight: "176", heightCm: "", heightFt: "5", heightIn: "10" }),
+        "imperial",
+      ),
+    ).toEqual({});
+  });
+
+  it("requires every field the calorie formula reads", () => {
+    // An empty form must not silently become a 30-year-old weighing nothing:
+    // Mifflin-St Jeor on zeros yields a negative BMR and a floor-clamped target.
+    const errors = validateProfileDraft(
+      draft({ age: "", weight: "", heightCm: "" }),
       "metric",
     );
-    expect(computeTargets(p as UserProfile).calories).toBe(2960);
+
+    expect(errors.age).toBe("Enter your age.");
+    expect(errors.weight).toBe("Enter your weight.");
+    expect(errors.height).toBe("Enter your height.");
+  });
+
+  it("treats a blank imperial height as missing", () => {
+    const errors = validateProfileDraft(
+      draft({ heightCm: "", heightFt: "", heightIn: "" }),
+      "imperial",
+    );
+    expect(errors.height).toBe("Enter your height.");
+  });
+
+  it("accepts an imperial height given in feet alone", () => {
+    const errors = validateProfileDraft(
+      draft({ weight: "176", heightCm: "", heightFt: "5", heightIn: "" }),
+      "imperial",
+    );
+    expect(errors.height).toBeUndefined();
+  });
+
+  it.each([
+    ["12", "too young"],
+    ["101", "too old"],
+    ["0", "zero"],
+    ["-5", "negative"],
+    ["abc", "unparseable"],
+  ])("rejects an age of %s (%s)", (age) => {
+    expect(validateProfileDraft(draft({ age }), "metric").age).toBe(
+      "Age must be between 13 and 100.",
+    );
+  });
+
+  it.each(["13", "100"])("accepts the boundary age %s", (age) => {
+    expect(validateProfileDraft(draft({ age }), "metric").age).toBeUndefined();
+  });
+
+  it("rejects an implausible metric weight, naming the metric bounds", () => {
+    const message = "Weight must be between 25 and 350 kg.";
+    expect(validateProfileDraft(draft({ weight: "24" }), "metric").weight).toBe(message);
+    expect(validateProfileDraft(draft({ weight: "351" }), "metric").weight).toBe(message);
+    expect(validateProfileDraft(draft({ weight: "25" }), "metric").weight).toBeUndefined();
+    expect(validateProfileDraft(draft({ weight: "350" }), "metric").weight).toBeUndefined();
+  });
+
+  it("rejects an implausible imperial weight, naming the imperial bounds", () => {
+    const errors = validateProfileDraft(
+      draft({ weight: "900", heightCm: "", heightFt: "5", heightIn: "10" }),
+      "imperial",
+    );
+    expect(errors.weight).toBe("Weight must be between 55 and 770 lb.");
+  });
+
+  it("rejects an implausible metric height, naming the metric bounds", () => {
+    const message = "Height must be between 100 and 250 cm.";
+    expect(validateProfileDraft(draft({ heightCm: "99" }), "metric").height).toBe(message);
+    expect(validateProfileDraft(draft({ heightCm: "251" }), "metric").height).toBe(message);
+    expect(validateProfileDraft(draft({ heightCm: "100" }), "metric").height).toBeUndefined();
+    expect(validateProfileDraft(draft({ heightCm: "250" }), "metric").height).toBeUndefined();
+  });
+
+  it("rejects an implausible imperial height, naming the imperial bounds", () => {
+    const errors = validateProfileDraft(
+      draft({ weight: "176", heightCm: "", heightFt: "2", heightIn: "0" }),
+      "imperial",
+    );
+    expect(errors.height).toBe("Height must be between 3 ft 3 in and 8 ft 2 in.");
+  });
+
+  it("reports every bad field at once, not just the first", () => {
+    const errors = validateProfileDraft(
+      draft({ age: "5", weight: "5", heightCm: "5" }),
+      "metric",
+    );
+    expect(Object.keys(errors).sort()).toEqual(["age", "height", "weight"]);
+  });
+});
+
+describe("livePreviewProfile", () => {
+  const complete: ProfileDraft = {
+    age: "34",
+    sex: "male",
+    weight: "80",
+    heightCm: "178",
+    heightFt: "",
+    heightIn: "",
+    activityLevel: "moderately_active",
+    fitnessGoal: "gain_muscle_gradually",
+    goalText: "",
+    diet: "",
+  };
+
+  it("computes real targets from the entered values", () => {
+    const p = livePreviewProfile(complete, "metric");
+    expect(computeTargets(p).calories).toBe(2960);
+  });
+
+  it("returns null for an incomplete form, rather than inventing a stand-in person", () => {
+    // The old behaviour substituted 30yo / 70kg / 170cm, so an untouched form
+    // showed confident targets for a stranger. There is nothing to preview until
+    // the user has given us the inputs the formula actually needs.
+    expect(livePreviewProfile({ ...complete, age: "", weight: "", heightCm: "" }, "metric")).toBeNull();
+    expect(livePreviewProfile({ ...complete, weight: "" }, "metric")).toBeNull();
+    expect(livePreviewProfile({ ...complete, heightCm: "" }, "metric")).toBeNull();
+    expect(livePreviewProfile({ ...complete, age: "" }, "metric")).toBeNull();
+  });
+
+  it("returns null while a field is out of range, so the card never shows a nonsense target", () => {
+    expect(livePreviewProfile({ ...complete, weight: "5" }, "metric")).toBeNull();
   });
 });
 

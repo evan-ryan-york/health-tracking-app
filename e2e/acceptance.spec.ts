@@ -1,14 +1,22 @@
 import { test, expect, type Page } from "@playwright/test";
 
+import { seedApp } from "./seed";
+
 // Walks the PRD §25 acceptance list against the real app in a browser.
-// Everything renders client-side after the store seeds, so these tests are the
-// only thing that actually proves the screens work end to end.
+// Everything renders client-side after the store hydrates from localStorage, so
+// these tests are the only thing that actually proves the screens work end to end.
+//
+// Each test plants a returning user's saved state first (see ./seed). A browser
+// with nothing saved is a brand-new user, and that path has its own spec:
+// persistence.spec.ts.
 
 const dashboardReady = async (page: Page) => {
   await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
 };
 
 test.beforeEach(async ({ page }) => {
+  await seedApp(page);
+
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => {
