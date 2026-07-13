@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { background: #F6F1E7; color: #2C2620; font-family: 'Hanken Grotesk', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: #C05A34; text-decoration: none; }
+  a:hover { color: #A6472A; }
+  input, textarea, select, button { font-family: inherit; }
+  textarea, input { outline: none; }
+  ::placeholder { color: #A79E90; }
+  @keyframes me-spin { to { transform: rotate(360deg); } }
+  @keyframes me-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes me-pulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+</style>
+</helmet>
+
+<div style="min-height: 100vh; display: flex; flex-direction: column;">
+
+  <!-- ===== TOP BAR ===== -->
+  <header style="position: sticky; top: 0; z-index: 40; background: rgba(246,241,231,0.88); backdrop-filter: blur(10px); border-bottom: 1px solid #E7DECE;">
+    <div style="max-width: 1120px; margin: 0 auto; padding: 14px 22px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 11px; cursor: pointer;" onClick="{{ goHome }}">
+        <div style="width: 34px; height: 34px; border-radius: 11px; background: #C05A34; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 0 #A6472A;">
+          <div style="width: 15px; height: 15px; border-radius: 50%; border: 3px solid #F6F1E7;"></div>
+        </div>
+        <div style="font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: -0.02em;">Macro Estimate</div>
+      </div>
+      <nav style="display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap;">
+        <sc-for list="{{ nav }}" as="item" hint-placeholder-count="3">
+          <button onClick="{{ item.onClick }}" style="{{ item.style }}">{{ item.label }}</button>
+        </sc-for>
+      </nav>
+    </div>
+  </header>
+
+  <main style="flex: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 26px 22px 80px;">
+
+    <!-- ============ DASHBOARD ============ -->
+    <sc-if value="{{ isDashboard }}" hint-placeholder-val="{{ true }}">
+    <section data-screen-label="Dashboard">
+
+      <!-- no profile empty state -->
+      <sc-if value="{{ noProfile }}" hint-placeholder-val="{{ false }}">
+        <div style="background: #fff; border: 1px solid #E7DECE; border-radius: 20px; padding: 44px 32px; text-align: center; animation: me-rise .4s ease both;">
+          <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 10px;">Welcome — let's get set up</div>
+          <p style="color: #7A7166; max-width: 460px; margin: 0 auto 22px; font-size: 16px;">Set up your profile to calculate estimated daily nutrition targets.</p>
+          <button onClick="{{ goProfile }}" style="background: #C05A34; color: #fff; border: none; padding: 13px 26px; border-radius: 12px; font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: 0 2px 0 #A6472A;">Set up profile</button>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ hasProfile }}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 4px;">
+        <div>
+          <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 30px; font-weight: 700; letter-spacing: -0.025em;">{{ greeting }}</div>
+          <div style="color: #7A7166; font-size: 15px;">{{ todayLabel }}</div>
+        </div>
+        <div style="font-size: 13px; color: #9A9081; background: #EFE8DA; padding: 6px 12px; border-radius: 999px;">Goal: {{ goalLabel }}</div>
+      </div>
+
+      <!-- targets summary -->
+      <div style="display: grid; grid-template-columns: 1fr; gap: 16px; margin: 20px 0;">
+        <!-- calories hero -->
+        <div style="background: linear-gradient(135deg, #C05A34, #B04E2C); color: #fff; border-radius: 20px; padding: 26px 28px; box-shadow: 0 8px 24px rgba(192,90,52,0.22);">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px;">
+            <div>
+              <div style="font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; opacity: .82;">Calories {{ calStatusWord }}</div>
+              <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 52px; font-weight: 700; line-height: 1; margin-top: 6px;">{{ calRemainDisplay }}</div>
+              <div style="opacity: .85; font-size: 14px; margin-top: 6px;">{{ calConsumed }} of {{ calTarget }} kcal consumed</div>
+            </div>
+            <div style="text-align: right; min-width: 120px;">
+              <div style="font-size: 34px; font-weight: 700; font-family: 'Bricolage Grotesque', sans-serif;">{{ calPct }}%</div>
+              <div style="opacity: .82; font-size: 13px;">of target</div>
+            </div>
+          </div>
+          <div style="height: 9px; background: rgba(255,255,255,0.25); border-radius: 999px; margin-top: 18px; overflow: hidden;">
+            <div style="height: 100%; background: #fff; border-radius: 999px; width: {{ calBarPct }}%;"></div>
+          </div>
+        </div>
+
+        <!-- macro cards -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px;">
+          <sc-for list="{{ macroRows }}" as="m" hint-placeholder-count="3">
+            <div style="background: #fff; border: 1px solid #E7DECE; border-radius: 18px; padding: 18px 20px;">
+              <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+                <span style="width: 11px; height: 11px; border-radius: 50%; background: {{ m.color }};"></span>
+                <span style="font-weight: 600; font-size: 15px;">{{ m.label }}</span>
+                <span style="margin-left: auto; font-size: 12px; color: #9A9081;">{{ m.pct }}%</span>
+              </div>
+              <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 24px; font-weight: 700;">{{ m.consumed }}<span style="font-size: 14px; color: #9A9081; font-weight: 500;"> / {{ m.target }} g</span></div>
+              <div style="height: 8px; background: #EFE8DA; border-radius: 999px; margin: 12px 0 8px; overflow: hidden;">
+                <div style="height: 100%; border-radius: 999px; background: {{ m.color }}; width: {{ m.barPct }}%;"></div>
+              </div>
+              <div style="font-size: 13px; color: {{ m.statusColor }}; font-weight: 600;">{{ m.statusLabel }}</div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+
+      <!-- meal entry -->
+      <div style="background: #fff; border: 1px solid #E7DECE; border-radius: 20px; padding: 22px; margin-top: 8px;">
+        <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 19px; font-weight: 700; margin-bottom: 4px;">What did you eat?</div>
+        <div style="color: #7A7166; font-size: 14px; margin-bottom: 14px;">Describe it naturally — we'll estimate the rest.</div>
+
+        <textarea value="{{ entryText }}" onChange="{{ onEntryChange }}" placeholder="e.g. Two scrambled eggs, toast with butter, and a large coffee with milk" rows="3" style="width: 100%; resize: vertical; border: 1.5px solid #E7DECE; border-radius: 13px; padding: 14px 15px; font-size: 15px; color: #2C2620; background: #FCFAF5; line-height: 1.45;"></textarea>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px;">
+          <select value="{{ entryMealType }}" onChange="{{ onMealTypeChange }}" style="border: 1.5px solid #E7DECE; border-radius: 10px; padding: 9px 12px; font-size: 14px; background: #FCFAF5; color: #2C2620;">
+            <option value="unspecified">Auto-detect meal</option>
+            <option value="breakfast">Breakfast</option>
+            <option value="lunch">Lunch</option>
+            <option value="dinner">Dinner</option>
+            <option value="snack">Snack</option>
+          </select>
+          <input type="datetime-local" value="{{ entryWhen }}" onChange="{{ onWhenChange }}" style="border: 1.5px solid #E7DECE; border-radius: 10px; padding: 8px 12px; font-size: 14px; background: #FCFAF5; color: #2C2620;">
+          <button onClick="{{ submitMeal }}" disabled="{{ entryBusy }}" style="{{ submitStyle }}">
+            <sc-if value="{{ entryBusy }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: me-spin .7s linear infinite; vertical-align: -2px; margin-right: 7px;"></span></sc-if>{{ submitLabel }}
+          </button>
+        </div>
+
+        <!-- error -->
+        <sc-if value="{{ entryError }}" hint-placeholder-val="{{ false }}">
+          <div role="alert" style="margin-top: 12px; background: #FBEEE9; border: 1px solid #F0CFC2; color: #A6472A; padding: 11px 14px; border-radius: 11px; font-size: 14px;">
+            {{ entryError }} <button onClick="{{ submitMeal }}" style="background: none; border: none; color: #A6472A; font-weight: 700; text-decoration: underline; cursor: pointer; padding: 0 4px;">Retry</button>
+          </div>
+        </sc-if>
+
+        <!-- clarification round -->
+        <sc-if value="{{ showClarify }}" hint-placeholder-val="{{ false }}">
+          <div style="margin-top: 16px; background: #FCF6EC; border: 1px solid #EBDFC6; border-radius: 15px; padding: 18px; animation: me-rise .35s ease both;">
+            <div style="display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 4px;">
+              <span style="width: 22px; height: 22px; border-radius: 7px; background: #E0A43B; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px;">?</span>
+              A few details would sharpen the estimate
+            </div>
+            <p style="color: #7A7166; font-size: 13px; margin: 4px 0 14px;">Answer what you can — skip anything and we'll use standard servings.</p>
+            <sc-for list="{{ clarifyRows }}" as="q" hint-placeholder-count="2">
+              <div style="margin-bottom: 12px;">
+                <label style="display: block; font-size: 14px; font-weight: 500; margin-bottom: 6px;">{{ q.text }}</label>
+                <input value="{{ q.answer }}" onChange="{{ q.onChange }}" placeholder="Optional" style="width: 100%; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 12px; font-size: 14px; background: #fff;">
+              </div>
+            </sc-for>
+            <div style="display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap;">
+              <button onClick="{{ estimateWithAnswers }}" disabled="{{ entryBusy }}" style="{{ submitStyle }}"><sc-if value="{{ entryBusy }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: me-spin .7s linear infinite; vertical-align: -2px; margin-right: 7px;"></span></sc-if>Estimate now</button>
+              <button onClick="{{ skipClarify }}" style="background: #EFE8DA; color: #6B6255; border: none; padding: 11px 18px; border-radius: 11px; font-weight: 600; font-size: 14px; cursor: pointer;">Skip & use standard servings</button>
+            </div>
+          </div>
+        </sc-if>
+      </div>
+
+      <!-- recommendation -->
+      <div style="margin-top: 20px;">
+        <sc-if value="{{ noReco }}" hint-placeholder-val="{{ true }}">
+          <button onClick="{{ getReco }}" disabled="{{ recoBusy }}" style="{{ recoBtnStyle }}">
+            <sc-if value="{{ recoBusy }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; width: 15px; height: 15px; border: 2px solid rgba(44,38,32,.25); border-top-color: #2C2620; border-radius: 50%; animation: me-spin .7s linear infinite; vertical-align: -2px; margin-right: 8px;"></span></sc-if>{{ recoBtnLabel }}
+          </button>
+        </sc-if>
+
+        <sc-if value="{{ hasReco }}" hint-placeholder-val="{{ false }}">
+          <div style="background: #fff; border: 1px solid #E7DECE; border-radius: 20px; padding: 22px; animation: me-rise .35s ease both;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+              <div>
+                <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #C05A34; font-weight: 700;">Suggested next meal</div>
+                <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin-top: 3px;">{{ reco.title }}</div>
+              </div>
+              <button onClick="{{ dismissReco }}" style="background: none; border: 1px solid #E7DECE; color: #9A9081; width: 30px; height: 30px; border-radius: 9px; cursor: pointer; font-size: 16px;">×</button>
+            </div>
+            <p style="color: #554E45; font-size: 15px; margin: 10px 0 14px; line-height: 1.5;">{{ reco.description }}</p>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 14px;">
+              <sc-for list="{{ recoMacros }}" as="rm" hint-placeholder-count="4">
+                <div style="background: #FCF6EC; border-radius: 12px; padding: 11px 13px;">
+                  <div style="font-size: 12px; color: #9A9081;">{{ rm.label }}</div>
+                  <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 19px; font-weight: 700; color: {{ rm.color }};">{{ rm.value }}</div>
+                </div>
+              </sc-for>
+            </div>
+
+            <sc-if value="{{ recoHasPortions }}" hint-placeholder-val="{{ false }}">
+              <div style="margin-bottom: 12px;">
+                <div style="font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 6px;">Suggested portions</div>
+                <ul style="margin: 0; padding-left: 18px; color: #554E45; font-size: 14px; line-height: 1.7;">
+                  <sc-for list="{{ reco.portions }}" as="p" hint-placeholder-count="3"><li>{{ p }}</li></sc-for>
+                </ul>
+              </div>
+            </sc-if>
+
+            <div style="background: #F3F7F0; border: 1px solid #DDEAD5; border-radius: 12px; padding: 12px 14px; font-size: 14px; color: #43663B; line-height: 1.5;">
+              <strong style="font-weight: 700;">Why this fits:</strong> {{ reco.rationale }}
+            </div>
+
+            <div style="margin-top: 16px; border-top: 1px solid #EFE8DA; padding-top: 14px;">
+              <label style="display: block; font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 7px;">Not quite right? Tell us in your own words.</label>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <input value="{{ recoFeedback }}" onChange="{{ onFeedbackChange }}" placeholder="e.g. I have salmon in the fridge, or make it vegetarian" style="flex: 1; min-width: 220px; border: 1.5px solid #E7DECE; border-radius: 11px; padding: 11px 13px; font-size: 14px; background: #FCFAF5;">
+                <button onClick="{{ refineReco }}" disabled="{{ recoBusy }}" style="{{ refineBtnStyle }}"><sc-if value="{{ recoBusy }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; width: 13px; height: 13px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: me-spin .7s linear infinite; vertical-align: -2px; margin-right: 6px;"></span></sc-if>Refine</button>
+                <button onClick="{{ logReco }}" style="background: #5B9E6A; color: #fff; border: none; padding: 11px 16px; border-radius: 11px; font-weight: 600; font-size: 14px; cursor: pointer; box-shadow: 0 2px 0 #4C8659;">I ate this →</button>
+              </div>
+              <sc-if value="{{ recoHistoryShown }}" hint-placeholder-val="{{ false }}">
+                <div style="margin-top: 10px; font-size: 12px; color: #9A9081;">Refined {{ recoRefineCount }}× · based on your feedback</div>
+              </sc-if>
+            </div>
+          </div>
+        </sc-if>
+      </div>
+
+      <!-- today's meals -->
+      <div style="margin-top: 26px;">
+        <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 19px; font-weight: 700; margin-bottom: 12px;">Today's meals</div>
+        <sc-if value="{{ noMealsToday }}" hint-placeholder-val="{{ false }}">
+          <div style="background: #fff; border: 1px dashed #D9CEBB; border-radius: 16px; padding: 30px; text-align: center; color: #9A9081; font-size: 15px;">Describe your first meal or snack to begin tracking today.</div>
+        </sc-if>
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+          <sc-for list="{{ todayMeals }}" as="meal" hint-placeholder-count="2">
+            <div onClick="{{ meal.onOpen }}" style="background: #fff; border: 1px solid #E7DECE; border-radius: 16px; padding: 16px 18px; cursor: pointer; transition: border-color .15s;" style-hover="border-color: #C05A34;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 11px;">
+                  <span style="font-size: 20px;">{{ meal.icon }}</span>
+                  <div>
+                    <div style="font-weight: 600; font-size: 15px; text-transform: capitalize;">{{ meal.typeLabel }} · {{ meal.time }}</div>
+                    <div style="color: #9A9081; font-size: 13px;">{{ meal.summary }}</div>
+                  </div>
+                </div>
+                <div style="text-align: right;">
+                  <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 18px; font-weight: 700;">{{ meal.cal }} <span style="font-size: 12px; color: #9A9081; font-weight: 500;">kcal</span></div>
+                  <div style="font-size: 12px; color: #9A9081;">P {{ meal.p }} · C {{ meal.c }} · F {{ meal.f }}</div>
+                </div>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      </sc-if>
+    </section>
+    </sc-if>
+
+    <!-- ============ MEAL REVIEW / EDIT ============ -->
+    <sc-if value="{{ isMeal }}" hint-placeholder-val="{{ false }}">
+    <section data-screen-label="Meal review">
+      <button onClick="{{ goHome }}" style="background: none; border: none; color: #7A7166; font-size: 14px; cursor: pointer; padding: 0; margin-bottom: 14px;">← Back to dashboard</button>
+      <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 28px; font-weight: 700; letter-spacing: -0.025em;">{{ mealHeading }}</div>
+      <p style="color: #7A7166; font-size: 14px; margin: 4px 0 18px;">Everything below is an editable estimate. Adjust anything before saving.</p>
+
+      <!-- original input -->
+      <sc-if value="{{ draftOriginal }}" hint-placeholder-val="{{ false }}">
+        <div style="background: #FCF6EC; border: 1px solid #EBDFC6; border-radius: 13px; padding: 13px 15px; margin-bottom: 16px; font-size: 14px; color: #6B6255; line-height: 1.5;"><span style="color: #B79A5F; font-weight: 600;">You said:</span> "{{ draftOriginal }}"</div>
+      </sc-if>
+
+      <!-- meta -->
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;">
+        <select value="{{ draftMealType }}" onChange="{{ onDraftTypeChange }}" style="border: 1.5px solid #E7DECE; border-radius: 10px; padding: 9px 12px; font-size: 14px; background: #fff;">
+          <option value="unspecified">Unspecified</option>
+          <option value="breakfast">Breakfast</option>
+          <option value="lunch">Lunch</option>
+          <option value="dinner">Dinner</option>
+          <option value="snack">Snack</option>
+        </select>
+        <input type="datetime-local" value="{{ draftWhen }}" onChange="{{ onDraftWhenChange }}" style="border: 1.5px solid #E7DECE; border-radius: 10px; padding: 8px 12px; font-size: 14px; background: #fff;">
+      </div>
+
+      <!-- items table -->
+      <div style="background: #fff; border: 1px solid #E7DECE; border-radius: 18px; overflow: hidden;">
+        <div style="display: grid; grid-template-columns: 2.4fr 1.1fr 0.8fr 0.8fr 0.8fr 0.8fr 34px; gap: 8px; padding: 12px 16px; background: #FAF5EC; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #9A9081; font-weight: 600; min-width: 620px;">
+          <div>Food</div><div>Qty / unit</div><div>Cal</div><div>Protein</div><div>Carbs</div><div>Fat</div><div></div>
+        </div>
+        <div style="min-width: 620px;">
+        <sc-for list="{{ draftItems }}" as="it" hint-placeholder-count="3">
+          <div style="display: grid; grid-template-columns: 2.4fr 1.1fr 0.8fr 0.8fr 0.8fr 0.8fr 34px; gap: 8px; padding: 10px 16px; border-top: 1px solid #F0EADF; align-items: center;">
+            <div>
+              <input value="{{ it.name }}" onChange="{{ it.onName }}" style="width: 100%; border: 1px solid transparent; border-radius: 8px; padding: 7px 8px; font-size: 14px; font-weight: 500; background: #FCFAF5;">
+              <sc-if value="{{ it.prep }}" hint-placeholder-val="{{ false }}"><div style="font-size: 11px; color: #A79E90; padding: 0 8px;">{{ it.prep }}</div></sc-if>
+            </div>
+            <div style="display: flex; gap: 4px;">
+              <input value="{{ it.quantity }}" onChange="{{ it.onQty }}" inputmode="decimal" style="width: 46px; border: 1px solid #EAE3D8; border-radius: 8px; padding: 7px 6px; font-size: 13px; background: #FCFAF5; text-align: center;">
+              <input value="{{ it.unit }}" onChange="{{ it.onUnit }}" style="width: 100%; border: 1px solid #EAE3D8; border-radius: 8px; padding: 7px 6px; font-size: 12px; background: #FCFAF5;">
+            </div>
+            <input value="{{ it.calories }}" onChange="{{ it.onCal }}" inputmode="numeric" style="width: 100%; border: 1px solid #EAE3D8; border-radius: 8px; padding: 7px 6px; font-size: 13px; background: #FCFAF5; text-align: center;">
+            <input value="{{ it.proteinGrams }}" onChange="{{ it.onProt }}" inputmode="numeric" style="width: 100%; border: 1px solid #EAE3D8; border-radius: 8px; padding: 7px 6px; font-size: 13px; background: #FCFAF5; text-align: center;">
+            <input value="{{ it.carbohydrateGrams }}" onChange="{{ it.onCarb }}" inputmode="numeric" style="width: 100%; border: 1px solid #EAE3D8; border-radius: 8px; padding: 7px 6px; font-size: 13px; background: #FCFAF5; text-align: center;">
+            <input value="{{ it.fatGrams }}" onChange="{{ it.onFat }}" inputmode="numeric" style="width: 100%; border: 1px solid #EAE3D8; border-radius: 8px; padding: 7px 6px; font-size: 13px; background: #FCFAF5; text-align: center;">
+            <button onClick="{{ it.onRemove }}" title="Remove" style="background: none; border: none; color: #C99; cursor: pointer; font-size: 17px; width: 30px; height: 30px; border-radius: 8px;">×</button>
+          </div>
+        </sc-for>
+        </div>
+        <!-- totals -->
+        <div style="display: grid; grid-template-columns: 2.4fr 1.1fr 0.8fr 0.8fr 0.8fr 0.8fr 34px; gap: 8px; padding: 13px 16px; border-top: 2px solid #EFE8DA; background: #FAF5EC; font-weight: 700; align-items: center; min-width: 620px;">
+          <div style="font-family: 'Bricolage Grotesque', sans-serif;">Total</div>
+          <div></div>
+          <div style="text-align: center;">{{ draftTotals.calories }}</div>
+          <div style="text-align: center;">{{ draftTotals.protein }}</div>
+          <div style="text-align: center;">{{ draftTotals.carbs }}</div>
+          <div style="text-align: center;">{{ draftTotals.fat }}</div>
+          <div></div>
+        </div>
+      </div>
+
+      <button onClick="{{ addItem }}" style="background: #EFE8DA; color: #6B6255; border: none; padding: 9px 15px; border-radius: 10px; font-weight: 600; font-size: 13px; cursor: pointer; margin-top: 12px;">+ Add item</button>
+
+      <!-- assumptions -->
+      <sc-if value="{{ hasAssumptions }}" hint-placeholder-val="{{ false }}">
+        <div style="margin-top: 18px; background: #fff; border: 1px solid #E7DECE; border-radius: 14px; padding: 15px 17px;">
+          <div style="font-size: 13px; font-weight: 700; color: #6B6255; margin-bottom: 7px;">Assumptions we made</div>
+          <ul style="margin: 0; padding-left: 18px; color: #7A7166; font-size: 14px; line-height: 1.7;">
+            <sc-for list="{{ draftAssumptions }}" as="a" hint-placeholder-count="2"><li>{{ a }}</li></sc-for>
+          </ul>
+        </div>
+      </sc-if>
+
+      <div style="margin-top: 16px; font-size: 12px; color: #A79E90; line-height: 1.5;">{{ disclaimer }}</div>
+
+      <div style="display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap;">
+        <button onClick="{{ saveMeal }}" style="background: #C05A34; color: #fff; border: none; padding: 13px 26px; border-radius: 12px; font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: 0 2px 0 #A6472A;">{{ saveLabel }}</button>
+        <button onClick="{{ cancelMeal }}" style="background: #EFE8DA; color: #6B6255; border: none; padding: 13px 22px; border-radius: 12px; font-weight: 600; font-size: 15px; cursor: pointer;">Cancel</button>
+        <sc-if value="{{ draftSaved }}" hint-placeholder-val="{{ false }}">
+          <button onClick="{{ deleteMeal }}" style="background: none; color: #C0574A; border: 1px solid #EAD0CB; padding: 13px 20px; border-radius: 12px; font-weight: 600; font-size: 15px; cursor: pointer; margin-left: auto;">Delete meal</button>
+        </sc-if>
+      </div>
+    </section>
+    </sc-if>
+
+    <!-- ============ PROFILE ============ -->
+    <sc-if value="{{ isProfile }}" hint-placeholder-val="{{ false }}">
+    <section data-screen-label="Profile">
+      <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 28px; font-weight: 700; letter-spacing: -0.025em;">Your profile</div>
+      <p style="color: #7A7166; font-size: 14px; margin: 4px 0 6px;">Used to estimate your daily targets. We only ask for what's needed.</p>
+      <div style="background: #FCF6EC; border: 1px solid #EBDFC6; border-radius: 12px; padding: 12px 15px; margin: 12px 0 22px; font-size: 13px; color: #7A6A4B; line-height: 1.5;">{{ disclaimer }}</div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 22px; align-items: start;">
+
+        <!-- left: fields -->
+        <div style="background: #fff; border: 1px solid #E7DECE; border-radius: 18px; padding: 22px;">
+          <div style="font-weight: 700; font-family: 'Bricolage Grotesque', sans-serif; font-size: 17px; margin-bottom: 16px;">About you</div>
+
+          <!-- units toggle -->
+          <div style="margin-bottom: 16px;">
+            <label style="display: block; font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 7px;">Measurement system</label>
+            <div style="display: inline-flex; background: #EFE8DA; border-radius: 10px; padding: 3px;">
+              <button onClick="{{ setMetric }}" style="{{ metricBtnStyle }}">Metric</button>
+              <button onClick="{{ setImperial }}" style="{{ imperialBtnStyle }}">Imperial</button>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+            <div>
+              <label for="pf-age" style="display: block; font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 6px;">Age</label>
+              <input id="pf-age" value="{{ pd.age }}" onChange="{{ onAge }}" inputmode="numeric" style="width: 100%; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #FCFAF5;">
+            </div>
+            <div>
+              <label style="display: block; font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 6px;">Sex (for calc)</label>
+              <select value="{{ pd.sex }}" onChange="{{ onSex }}" style="width: 100%; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #FCFAF5;">
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+              </select>
+            </div>
+            <div>
+              <label for="pf-weight" style="display: block; font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 6px;">Weight ({{ weightUnit }})</label>
+              <input id="pf-weight" value="{{ pd.weight }}" onChange="{{ onWeight }}" inputmode="decimal" style="width: 100%; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #FCFAF5;">
+            </div>
+            <div>
+              <label style="display: block; font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 6px;">Height ({{ heightUnit }})</label>
+              <sc-if value="{{ isMetricUnits }}" hint-placeholder-val="{{ true }}">
+                <input value="{{ pd.heightCm }}" onChange="{{ onHeightCm }}" inputmode="decimal" style="width: 100%; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #FCFAF5;">
+              </sc-if>
+              <sc-if value="{{ isImperialUnits }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; gap: 6px;">
+                  <input value="{{ pd.heightFt }}" onChange="{{ onHeightFt }}" inputmode="numeric" placeholder="ft" style="width: 100%; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 8px; font-size: 15px; background: #FCFAF5; text-align: center;">
+                  <input value="{{ pd.heightIn }}" onChange="{{ onHeightIn }}" inputmode="numeric" placeholder="in" style="width: 100%; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 8px; font-size: 15px; background: #FCFAF5; text-align: center;">
+                </div>
+              </sc-if>
+            </div>
+          </div>
+
+          <div style="margin-top: 14px;">
+            <label style="display: block; font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 6px;">Activity level</label>
+            <select value="{{ pd.activityLevel }}" onChange="{{ onActivity }}" style="width: 100%; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #FCFAF5;">
+              <option value="sedentary">Sedentary — little exercise</option>
+              <option value="lightly_active">Lightly active — 1–3 days/wk</option>
+              <option value="moderately_active">Moderately active — 3–5 days/wk</option>
+              <option value="very_active">Very active — 6–7 days/wk</option>
+            </select>
+          </div>
+
+          <div style="margin-top: 14px;">
+            <label style="display: block; font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 6px;">Dietary preferences or exclusions</label>
+            <input value="{{ pd.diet }}" onChange="{{ onDiet }}" placeholder="e.g. vegetarian, no shellfish, dairy-free" style="width: 100%; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #FCFAF5;">
+          </div>
+        </div>
+
+        <!-- right: goal + targets -->
+        <div style="display: flex; flex-direction: column; gap: 22px;">
+          <div style="background: #fff; border: 1px solid #E7DECE; border-radius: 18px; padding: 22px;">
+            <div style="font-weight: 700; font-family: 'Bricolage Grotesque', sans-serif; font-size: 17px; margin-bottom: 5px;">Your goal</div>
+            <p style="color: #9A9081; font-size: 13px; margin: 0 0 14px;">Describe it in your own words — we'll map it to a structured goal you can correct.</p>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <input value="{{ pd.goalText }}" onChange="{{ onGoalText }}" placeholder="e.g. I want to lose about ten pounds without feeling exhausted" style="flex: 1; min-width: 200px; border: 1.5px solid #E7DECE; border-radius: 10px; padding: 10px 12px; font-size: 14px; background: #FCFAF5;">
+              <button onClick="{{ interpretGoal }}" disabled="{{ goalBusy }}" style="{{ interpretBtnStyle }}"><sc-if value="{{ goalBusy }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; width: 13px; height: 13px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: me-spin .7s linear infinite; vertical-align: -2px; margin-right: 6px;"></span></sc-if>Interpret</button>
+            </div>
+            <sc-if value="{{ goalError }}" hint-placeholder-val="{{ false }}">
+              <div role="alert" style="margin-top: 10px; color: #A6472A; font-size: 13px;">{{ goalError }}</div>
+            </sc-if>
+
+            <div style="margin-top: 16px;">
+              <label style="display: block; font-size: 13px; font-weight: 600; color: #6B6255; margin-bottom: 8px;">Interpreted goal <span style="font-weight: 400; color: #A79E90;">— correct if needed</span></label>
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <sc-for list="{{ goalOptions }}" as="g" hint-placeholder-count="4">
+                  <button onClick="{{ g.onSelect }}" style="{{ g.style }}">
+                    <span style="width: 16px; height: 16px; border-radius: 50%; border: 2px solid {{ g.dot }}; display: inline-flex; align-items: center; justify-content: center;"><sc-if value="{{ g.selected }}" hint-placeholder-val="{{ false }}"><span style="width: 8px; height: 8px; border-radius: 50%; background: #C05A34;"></span></sc-if></span>
+                    {{ g.label }}
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+          </div>
+
+          <!-- estimated targets preview -->
+          <div style="background: linear-gradient(135deg, #2C2620, #3A322A); color: #fff; border-radius: 18px; padding: 22px;">
+            <div style="font-weight: 700; font-family: 'Bricolage Grotesque', sans-serif; font-size: 17px; margin-bottom: 3px;">Estimated daily targets</div>
+            <p style="color: rgba(255,255,255,.6); font-size: 12px; margin: 0 0 16px;">General estimates — may not suit every person.</p>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+              <sc-for list="{{ previewTargets }}" as="t" hint-placeholder-count="4">
+                <div>
+                  <div style="display: flex; align-items: center; gap: 6px; color: rgba(255,255,255,.62); font-size: 12px;"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{ t.color }};"></span>{{ t.label }}</div>
+                  <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 28px; font-weight: 700; margin-top: 2px;">{{ t.value }}<span style="font-size: 13px; color: rgba(255,255,255,.55); font-weight: 500;"> {{ t.unit }}</span></div>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+
+          <button onClick="{{ saveProfile }}" style="background: #C05A34; color: #fff; border: none; padding: 14px; border-radius: 12px; font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: 0 2px 0 #A6472A;">{{ profileSaveLabel }}</button>
+        </div>
+      </div>
+    </section>
+    </sc-if>
+
+    <!-- ============ REPORTS ============ -->
+    <sc-if value="{{ isReports }}" hint-placeholder-val="{{ false }}">
+    <section data-screen-label="Reports">
+      <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 28px; font-weight: 700; letter-spacing: -0.025em;">Reports</div>
+      <p style="color: #7A7166; font-size: 14px; margin: 4px 0 6px;">Target vs. actual by day. Neutral by design — no scores, no judgment.</p>
+      <div style="background: #FCF6EC; border: 1px solid #EBDFC6; border-radius: 12px; padding: 12px 15px; margin: 12px 0 22px; font-size: 13px; color: #7A6A4B; line-height: 1.5;">{{ disclaimer }}</div>
+
+      <sc-if value="{{ noReportData }}" hint-placeholder-val="{{ false }}">
+        <div style="background: #fff; border: 1px dashed #D9CEBB; border-radius: 16px; padding: 34px; text-align: center; color: #9A9081; font-size: 15px;">Nutrition history will appear after you log meals.</div>
+      </sc-if>
+
+      <sc-if value="{{ hasReportData }}" hint-placeholder-val="{{ true }}">
+        <!-- recent summary -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; margin-bottom: 22px;">
+          <sc-for list="{{ reportSummary }}" as="s" hint-placeholder-count="4">
+            <div style="background: #fff; border: 1px solid #E7DECE; border-radius: 15px; padding: 16px 18px;">
+              <div style="font-size: 12px; color: #9A9081;">{{ s.label }}</div>
+              <div style="font-family: 'Bricolage Grotesque', sans-serif; font-size: 23px; font-weight: 700; margin-top: 3px;">{{ s.value }}</div>
+              <div style="font-size: 12px; color: #9A9081; margin-top: 2px;">{{ s.sub }}</div>
+            </div>
+          </sc-for>
+        </div>
+
+        <!-- daily cards -->
+        <div style="display: flex; flex-direction: column; gap: 14px;">
+          <sc-for list="{{ reportDays }}" as="d" hint-placeholder-count="4">
+            <div style="background: #fff; border: 1px solid #E7DECE; border-radius: 16px; padding: 18px 20px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+                <div style="font-weight: 700; font-size: 16px; font-family: 'Bricolage Grotesque', sans-serif;">{{ d.dateLabel }}</div>
+                <div style="font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px; background: {{ d.badgeBg }}; color: {{ d.badgeColor }};">{{ d.statusLabel }}</div>
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px;">
+                <sc-for list="{{ d.rows }}" as="r" hint-placeholder-count="4">
+                  <div>
+                    <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9A9081; margin-bottom: 5px;"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{ r.color }};"></span>{{ r.label }}</div>
+                    <div style="height: 7px; background: #EFE8DA; border-radius: 999px; overflow: hidden; margin-bottom: 5px;"><div style="height: 100%; background: {{ r.color }}; width: {{ r.pct }}%;"></div></div>
+                    <div style="font-size: 13px;"><span style="font-weight: 700;">{{ r.consumed }}</span><span style="color: #9A9081;"> / {{ r.target }} {{ r.unit }}</span></div>
+                    <div style="font-size: 12px; color: {{ r.varColor }}; font-weight: 600;">{{ r.varLabel }}</div>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+    </section>
+    </sc-if>
+
+  </main>
+
+  <footer style="border-top: 1px solid #E7DECE; padding: 18px 22px; text-align: center; font-size: 12px; color: #A79E90; line-height: 1.5;">
+    Macro Estimate · All nutrition values, targets, and recommendations are estimates for general wellness only — not medical advice.
+  </footer>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const loaded = this.load();
+    this.state = {
+      route: 'dashboard',
+      profile: loaded.profile,
+      targets: loaded.targets,
+      meals: loaded.meals,
+      unit: (loaded.profile && loaded.profile.measurementSystem) || 'metric',
+      // profile draft
+      pd: this.profileToDraft(loaded.profile, (loaded.profile && loaded.profile.measurementSystem) || 'metric'),
+      goalBusy: false, goalError: '', profileSaved: !!loaded.profile,
+      // entry
+      entryText: '', entryMealType: 'unspecified', entryWhen: this.nowLocal(),
+      entryBusy: false, entryError: '',
+      clarifyRows: null,
+      // draft meal (review)
+      draft: null,
+      // reco
+      reco: null, recoBusy: false, recoError: '', recoFeedback: '', recoRefineCount: 0,
+    };
+  }
+
+  // ---------- persistence ----------
+  KEY = 'macroEstimate.v1';
+  load() {
+    try {
+      const raw = localStorage.getItem(this.KEY);
+      if (raw) { const p = JSON.parse(raw); if (p && p.profile) return p; }
+    } catch (e) {}
+    return this.seed();
+  }
+  save() {
+    try {
+      localStorage.setItem(this.KEY, JSON.stringify({
+        profile: this.state.profile, targets: this.state.targets, meals: this.state.meals,
+      }));
+    } catch (e) {}
+  }
+  seed() {
+    const profile = {
+      id: 'u1', age: 34, sexForCalculation: 'male', heightCm: 178, weightKg: 80,
+      activityLevel: 'moderately_active', fitnessGoal: 'gain_muscle_gradually',
+      dietaryPreferences: ['no shellfish'], measurementSystem: 'imperial',
+      timezone: 'local', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    const targets = this.computeTargets(profile);
+    const today = new Date();
+    const iso = (d, h, m) => { const x = new Date(d); x.setHours(h, m, 0, 0); return x.toISOString(); };
+    const mk = (over, type, when, original, items, assumptions) => {
+      const t = this.sumItems(items);
+      return { id: 'm' + Math.random().toString(36).slice(2, 8), userId: 'u1', originalInput: original,
+        mealType: type, consumedAt: when, items: items.map(this.withId),
+        totalCalories: t.calories, totalProteinGrams: t.protein, totalCarbohydrateGrams: t.carbs, totalFatGrams: t.fat,
+        assumptions: assumptions || [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    };
+    const meals = [
+      mk(0, 'breakfast', iso(today, 8, 15), 'Two scrambled eggs, toast with butter, and a large coffee with milk', [
+        { name: 'scrambled eggs', quantity: 2, unit: 'large eggs', preparation: 'cooked with ~1 tsp butter', calories: 180, proteinGrams: 12, carbohydrateGrams: 1, fatGrams: 14, confidence: 'medium' },
+        { name: 'toast with butter', quantity: 1, unit: 'slice', preparation: 'buttered', calories: 150, proteinGrams: 4, carbohydrateGrams: 17, fatGrams: 7, confidence: 'medium' },
+        { name: 'coffee with milk', quantity: 1, unit: 'large', calories: 40, proteinGrams: 2, carbohydrateGrams: 3, fatGrams: 2, confidence: 'high' },
+      ], ['Assumed whole milk in coffee', 'Assumed 1 tsp butter for eggs']),
+      mk(0, 'lunch', iso(today, 12, 45), 'Chicken burrito bowl with rice, black beans, cheese, salsa, and guacamole', [
+        { name: 'white rice', quantity: 1, unit: 'cup', calories: 200, proteinGrams: 4, carbohydrateGrams: 44, fatGrams: 1, confidence: 'medium' },
+        { name: 'black beans', quantity: 0.5, unit: 'cup', calories: 110, proteinGrams: 7, carbohydrateGrams: 20, fatGrams: 1, confidence: 'high' },
+        { name: 'grilled chicken', quantity: 4, unit: 'oz', preparation: 'grilled', calories: 180, proteinGrams: 35, carbohydrateGrams: 0, fatGrams: 4, confidence: 'medium' },
+        { name: 'cheese', quantity: 30, unit: 'g', calories: 110, proteinGrams: 7, carbohydrateGrams: 1, fatGrams: 9, confidence: 'medium' },
+        { name: 'salsa', quantity: 2, unit: 'tbsp', calories: 20, proteinGrams: 1, carbohydrateGrams: 4, fatGrams: 0, confidence: 'high' },
+        { name: 'guacamole', quantity: 2, unit: 'tbsp', calories: 120, proteinGrams: 1, carbohydrateGrams: 6, fatGrams: 11, confidence: 'medium' },
+      ], ['Assumed standard fast-casual portions']),
+    ];
+    // prior days (history for reports)
+    const day = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
+    const hist = (n, cal, p, c, f) => ({ id: 'h' + n, userId: 'u1', originalInput: 'Logged meals',
+      mealType: 'unspecified', consumedAt: iso(day(n), 19, 0),
+      items: [{ id: 'hi' + n, name: 'Day total', quantity: 1, unit: 'day', calories: cal, proteinGrams: p, carbohydrateGrams: c, fatGrams: f }],
+      totalCalories: cal, totalProteinGrams: p, totalCarbohydrateGrams: c, totalFatGrams: f, assumptions: [],
+      createdAt: '', updatedAt: '' });
+    meals.push(hist(1, 2810, 152, 340, 96), hist(2, 2540, 138, 300, 82), hist(3, 3050, 171, 372, 101), hist(4, 2200, 120, 250, 70));
+    return { profile, targets, meals };
+  }
+  withId = (it) => ({ id: 'i' + Math.random().toString(36).slice(2, 8), confidence: 'medium', ...it });
+
+  // ---------- math ----------
+  computeTargets(p) {
+    if (!p) return { calories: 0, proteinGrams: 0, carbohydrateGrams: 0, fatGrams: 0 };
+    const bmr = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age + (p.sexForCalculation === 'male' ? 5 : -161);
+    const af = { sedentary: 1.2, lightly_active: 1.375, moderately_active: 1.55, very_active: 1.725 }[p.activityLevel] || 1.375;
+    const tdee = bmr * af;
+    let cals = tdee, proteinPerKg = 1.6, fatPct = 0.28;
+    if (p.fitnessGoal === 'lose_weight_gradually') { cals = tdee - 450; proteinPerKg = 1.8; }
+    else if (p.fitnessGoal === 'gain_muscle_gradually') { cals = tdee + 250; proteinPerKg = 2.0; fatPct = 0.27; }
+    else if (p.fitnessGoal === 'improve_general_fitness') { cals = tdee; proteinPerKg = 1.7; fatPct = 0.27; }
+    // safety floors — never extreme
+    const floor = p.sexForCalculation === 'male' ? 1500 : 1200;
+    cals = Math.max(cals, floor, tdee - 750);
+    cals = Math.min(cals, tdee + 500);
+    const protein = Math.round(proteinPerKg * p.weightKg);
+    const fat = Math.round((cals * fatPct) / 9);
+    const carbs = Math.max(0, Math.round((cals - protein * 4 - fat * 9) / 4));
+    return { calories: Math.round(cals / 10) * 10, proteinGrams: protein, carbohydrateGrams: carbs, fatGrams: fat };
+  }
+  sumItems(items) {
+    const n = (x) => Number(x) || 0;
+    return items.reduce((a, it) => ({
+      calories: a.calories + n(it.calories), protein: a.protein + n(it.proteinGrams),
+      carbs: a.carbs + n(it.carbohydrateGrams), fat: a.fat + n(it.fatGrams),
+    }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
+  }
+
+  // ---------- date helpers ----------
+  nowLocal() {
+    const d = new Date(); const pad = (x) => String(x).padStart(2, '0');
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  toLocalInput(iso) {
+    const d = new Date(iso); const pad = (x) => String(x).padStart(2, '0');
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  sameDay(iso, ref) { const a = new Date(iso), b = ref; return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+
+  // ---------- profile draft ----------
+  profileToDraft(p, unit) {
+    if (!p) return { age: '', sex: 'female', weight: '', heightCm: '', heightFt: '', heightIn: '', activityLevel: 'lightly_active', fitnessGoal: 'maintain_weight', goalText: '', diet: '' };
+    const d = { age: p.age, sex: p.sexForCalculation, activityLevel: p.activityLevel, fitnessGoal: p.fitnessGoal, goalText: '', diet: (p.dietaryPreferences || []).join(', ') };
+    if (unit === 'imperial') {
+      d.weight = Math.round(p.weightKg / 0.453592);
+      const totalIn = p.heightCm / 2.54; d.heightFt = Math.floor(totalIn / 12); d.heightIn = Math.round(totalIn - d.heightFt * 12); d.heightCm = '';
+    } else { d.weight = p.weightKg; d.heightCm = p.heightCm; d.heightFt = ''; d.heightIn = ''; }
+    return d;
+  }
+  draftToMetric() {
+    const pd = this.state.pd, unit = this.state.unit;
+    let weightKg, heightCm;
+    if (unit === 'imperial') { weightKg = (Number(pd.weight) || 0) * 0.453592; heightCm = ((Number(pd.heightFt) || 0) * 12 + (Number(pd.heightIn) || 0)) * 2.54; }
+    else { weightKg = Number(pd.weight) || 0; heightCm = Number(pd.heightCm) || 0; }
+    return { weightKg: Math.round(weightKg * 10) / 10, heightCm: Math.round(heightCm) };
+  }
+  livePreviewProfile() {
+    const pd = this.state.pd; const m = this.draftToMetric();
+    return { age: Number(pd.age) || 30, sexForCalculation: pd.sex, weightKg: m.weightKg || 70, heightCm: m.heightCm || 170, activityLevel: pd.activityLevel, fitnessGoal: pd.fitnessGoal };
+  }
+
+  // ---------- AI ----------
+  async askJSON(system, user, model) {
+    if (!window.claude || !window.claude.complete) throw new Error('AI is unavailable right now.');
+    const raw = await window.claude.complete({ model: model || 'claude-haiku-4-5', max_tokens: 1400, system, messages: [{ role: 'user', content: user }] });
+    let s = String(raw).trim();
+    const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/); if (fence) s = fence[1].trim();
+    const a = s.indexOf('{'), b = s.lastIndexOf('}');
+    if (a === -1 || b === -1) throw new Error('The AI response could not be read. Please retry.');
+    let obj;
+    try { obj = JSON.parse(s.slice(a, b + 1)); } catch (e) { throw new Error('The AI returned an unexpected format. Please retry.'); }
+    return obj;
+  }
+  dietStr() { const p = this.state.profile; return p && p.dietaryPreferences && p.dietaryPreferences.length ? p.dietaryPreferences.join(', ') : 'none stated'; }
+
+  // goal interpretation
+  interpretGoal = async () => {
+    const text = (this.state.pd.goalText || '').trim();
+    if (!text) { this.setState({ goalError: 'Type a goal first, or pick one below.' }); return; }
+    this.setState({ goalBusy: true, goalError: '' });
+    try {
+      const obj = await this.askJSON(
+        'You map a user\'s fitness goal to exactly one structured goal. Return JSON {"goal":"maintain_weight"|"lose_weight_gradually"|"gain_muscle_gradually"|"improve_general_fitness"}. Only these four values. No extreme interpretations.',
+        'User goal: "' + text + '"');
+      const valid = ['maintain_weight', 'lose_weight_gradually', 'gain_muscle_gradually', 'improve_general_fitness'];
+      const goal = valid.includes(obj.goal) ? obj.goal : 'maintain_weight';
+      this.setState(s => ({ pd: { ...s.pd, fitnessGoal: goal }, goalBusy: false }));
+    } catch (e) { this.setState({ goalBusy: false, goalError: e.message }); }
+  };
+
+  // meal entry submit -> clarification check
+  submitMeal = async () => {
+    const text = (this.state.entryText || '').trim();
+    if (!text) { this.setState({ entryError: 'Describe what you ate first.' }); return; }
+    this.setState({ entryBusy: true, entryError: '', clarifyRows: null });
+    try {
+      const obj = await this.askJSON(
+        'Decide if ONE round of clarification (max 3 short questions) would meaningfully improve a nutrition estimate. Ask only about portion size, servings, cooking method, high-calorie sauces/oils/toppings, sugar/cream/alcohol in drinks, or cooked-vs-raw. Return JSON {"needsClarification":boolean,"questions":["...","..."]}. If the description is already clear, needsClarification=false and questions=[].',
+        'Meal: "' + text + '"');
+      if (obj.needsClarification && Array.isArray(obj.questions) && obj.questions.length) {
+        const rows = obj.questions.slice(0, 3).map(q => ({ text: String(q), answer: '' }));
+        this.setState({ entryBusy: false, clarifyRows: rows });
+      } else {
+        await this.runEstimate('');
+      }
+    } catch (e) { this.setState({ entryBusy: false, entryError: e.message }); }
+  };
+  skipClarify = () => { this.runEstimate(''); };
+  estimateWithAnswers = () => {
+    const rows = this.state.clarifyRows || [];
+    const ans = rows.filter(r => r.answer && r.answer.trim()).map(r => 'Q: ' + r.text + ' A: ' + r.answer.trim()).join('\n');
+    this.runEstimate(ans);
+  };
+  async runEstimate(answers) {
+    this.setState({ entryBusy: true, entryError: '' });
+    const text = this.state.entryText.trim();
+    try {
+      const obj = await this.askJSON(
+        'Estimate nutrition for a described meal. Use common serving sizes when quantity is missing. Do NOT use body weight to infer amounts eaten. Return JSON {"mealType":"breakfast"|"lunch"|"dinner"|"snack"|"unspecified","items":[{"name","quantity":number,"unit","preparation"(optional),"calories":number,"proteinGrams":number,"carbohydrateGrams":number,"fatGrams":number,"confidence":"low"|"medium"|"high"}],"assumptions":["..."]}. Integers for nutrition. Be practical, not falsely precise.',
+        'Meal: "' + text + '"' + (answers ? ('\nClarifications:\n' + answers) : '\nNo clarifications provided — use standard servings.') + '\nUser-selected meal type: ' + this.state.entryMealType);
+      if (!Array.isArray(obj.items) || !obj.items.length) throw new Error('The estimate came back incomplete. Please retry.');
+      const items = obj.items.map(it => this.withId({
+        name: String(it.name || 'item'), quantity: Number(it.quantity) || 1, unit: String(it.unit || 'serving'),
+        preparation: it.preparation ? String(it.preparation) : undefined,
+        calories: Math.round(Number(it.calories) || 0), proteinGrams: Math.round(Number(it.proteinGrams) || 0),
+        carbohydrateGrams: Math.round(Number(it.carbohydrateGrams) || 0), fatGrams: Math.round(Number(it.fatGrams) || 0),
+        confidence: ['low', 'medium', 'high'].includes(it.confidence) ? it.confidence : 'medium',
+      }));
+      const type = this.state.entryMealType !== 'unspecified' ? this.state.entryMealType
+        : (['breakfast', 'lunch', 'dinner', 'snack'].includes(obj.mealType) ? obj.mealType : 'unspecified');
+      const draft = {
+        id: null, originalInput: text, mealType: type, consumedAt: new Date(this.state.entryWhen).toISOString(),
+        items, assumptions: Array.isArray(obj.assumptions) ? obj.assumptions.map(String) : [],
+      };
+      this.setState({ entryBusy: false, clarifyRows: null, draft, route: 'meal' });
+    } catch (e) { this.setState({ entryBusy: false, entryError: e.message }); }
+  }
+
+  // recommendation
+  remaining() {
+    const t = this.state.targets, c = this.consumedToday();
+    return { calories: t.calories - c.calories, protein: t.proteinGrams - c.protein, carbs: t.carbohydrateGrams - c.carbs, fat: t.fatGrams - c.fat };
+  }
+  getReco = async () => { await this.doReco(''); };
+  refineReco = async () => {
+    const fb = (this.state.recoFeedback || '').trim(); if (!fb) return;
+    await this.doReco(fb);
+  };
+  async doReco(feedback) {
+    this.setState({ recoBusy: true, recoError: '' });
+    const r = this.remaining();
+    const prev = this.state.reco;
+    const now = new Date().getHours();
+    const tod = now < 11 ? 'morning' : now < 15 ? 'midday' : now < 18 ? 'afternoon' : 'evening';
+    try {
+      const obj = await this.askJSON(
+        'Recommend ONE practical meal that reasonably fits the user\'s remaining daily macros. It need not match exactly. Respect dietary preferences/exclusions and any stated available foods. Return JSON {"title","description","ingredients":["..."],"portions":["..."],"estimatedNutrition":{"calories":number,"proteinGrams":number,"carbohydrateGrams":number,"fatGrams":number},"rationale":"one sentence on why it fits the remaining targets"}.',
+        'Remaining today — calories:' + r.calories + ' protein:' + r.protein + 'g carbs:' + r.carbs + 'g fat:' + r.fat + 'g.\nDietary preferences/exclusions: ' + this.dietStr() + '.\nTime of day: ' + tod + '.' +
+        (prev ? ('\nPrevious suggestion: ' + prev.title + ' — ' + prev.description) : '') +
+        (feedback ? ('\nUser feedback to incorporate: "' + feedback + '"') : ''));
+      const en = obj.estimatedNutrition || {};
+      const reco = {
+        id: 'r' + Math.random().toString(36).slice(2, 7), title: String(obj.title || 'Meal idea'),
+        description: String(obj.description || ''), ingredients: Array.isArray(obj.ingredients) ? obj.ingredients.map(String) : [],
+        portions: Array.isArray(obj.portions) ? obj.portions.map(String) : [],
+        estimatedNutrition: { calories: Math.round(Number(en.calories) || 0), proteinGrams: Math.round(Number(en.proteinGrams) || 0), carbohydrateGrams: Math.round(Number(en.carbohydrateGrams) || 0), fatGrams: Math.round(Number(en.fatGrams) || 0) },
+        rationale: String(obj.rationale || ''),
+      };
+      this.setState(s => ({ recoBusy: false, reco, recoFeedback: '', recoRefineCount: feedback ? s.recoRefineCount + 1 : 0 }));
+    } catch (e) { this.setState({ recoBusy: false, recoError: e.message }); }
+  }
+  dismissReco = () => this.setState({ reco: null, recoRefineCount: 0, recoFeedback: '' });
+  logReco = () => {
+    const r = this.state.reco; if (!r) return;
+    const parts = r.ingredients && r.ingredients.length ? r.ingredients.join(', ') : r.title;
+    this.setState({ entryText: r.title + ' — ' + parts, entryMealType: 'unspecified', route: 'dashboard', reco: null, recoRefineCount: 0 });
+  };
+
+  // ---------- meal open / edit / save / delete ----------
+  openMeal = (id) => {
+    const m = this.state.meals.find(x => x.id === id); if (!m) return;
+    this.setState({ route: 'meal', draft: { id: m.id, originalInput: m.originalInput, mealType: m.mealType, consumedAt: m.consumedAt, items: m.items.map(it => ({ ...it })), assumptions: (m.assumptions || []).slice() } });
+  };
+  updateDraft(patch) { this.setState(s => ({ draft: { ...s.draft, ...patch } })); }
+  setItem(i, patch) { this.setState(s => { const items = s.draft.items.map((it, idx) => idx === i ? { ...it, ...patch } : it); return { draft: { ...s.draft, items } }; }); }
+  changeQty(i, val) {
+    this.setState(s => {
+      const items = s.draft.items.map((it, idx) => {
+        if (idx !== i) return it;
+        const oldQ = Number(it.quantity) || 0; const newQ = Number(val);
+        if (oldQ > 0 && !isNaN(newQ) && newQ >= 0) {
+          const f = newQ / oldQ;
+          return { ...it, quantity: val, calories: Math.round(it.calories * f), proteinGrams: Math.round(it.proteinGrams * f), carbohydrateGrams: Math.round(it.carbohydrateGrams * f), fatGrams: Math.round(it.fatGrams * f) };
+        }
+        return { ...it, quantity: val };
+      });
+      return { draft: { ...s.draft, items } };
+    });
+  }
+  addItem = () => this.setState(s => ({ draft: { ...s.draft, items: [...s.draft.items, this.withId({ name: '', quantity: 1, unit: 'serving', calories: 0, proteinGrams: 0, carbohydrateGrams: 0, fatGrams: 0 })] } }));
+  removeItem = (i) => this.setState(s => ({ draft: { ...s.draft, items: s.draft.items.filter((_, idx) => idx !== i) } }));
+  saveMeal = () => {
+    const d = this.state.draft; if (!d) return;
+    const items = d.items.map(it => ({ ...it, quantity: Number(it.quantity) || 0, calories: Number(it.calories) || 0, proteinGrams: Number(it.proteinGrams) || 0, carbohydrateGrams: Number(it.carbohydrateGrams) || 0, fatGrams: Number(it.fatGrams) || 0 }));
+    const t = this.sumItems(items);
+    const base = { userId: 'u1', originalInput: d.originalInput, mealType: d.mealType, consumedAt: d.consumedAt, items,
+      totalCalories: t.calories, totalProteinGrams: t.protein, totalCarbohydrateGrams: t.carbs, totalFatGrams: t.fat,
+      assumptions: d.assumptions || [], updatedAt: new Date().toISOString() };
+    this.setState(s => {
+      let meals;
+      if (d.id) meals = s.meals.map(m => m.id === d.id ? { ...m, ...base } : m);
+      else meals = [{ id: 'm' + Math.random().toString(36).slice(2, 8), createdAt: new Date().toISOString(), ...base }, ...s.meals];
+      return { meals, draft: null, route: 'dashboard', entryText: '', entryMealType: 'unspecified', entryWhen: this.nowLocal(), clarifyRows: null };
+    }, this.save);
+  };
+  cancelMeal = () => this.setState({ draft: null, route: 'dashboard' });
+  deleteMeal = () => { const d = this.state.draft; if (!d || !d.id) return; this.setState(s => ({ meals: s.meals.filter(m => m.id !== d.id), draft: null, route: 'dashboard' }), this.save); };
+
+  // ---------- profile save ----------
+  saveProfile = () => {
+    const pd = this.state.pd; const m = this.draftToMetric();
+    const profile = {
+      id: (this.state.profile && this.state.profile.id) || 'u1',
+      age: Number(pd.age) || 30, sexForCalculation: pd.sex, heightCm: m.heightCm, weightKg: m.weightKg,
+      activityLevel: pd.activityLevel, fitnessGoal: pd.fitnessGoal,
+      dietaryPreferences: (pd.diet || '').split(',').map(x => x.trim()).filter(Boolean),
+      measurementSystem: this.state.unit, timezone: 'local',
+      createdAt: (this.state.profile && this.state.profile.createdAt) || new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    const targets = this.computeTargets(profile);
+    this.setState({ profile, targets, profileSaved: true, route: 'dashboard' }, this.save);
+  };
+
+  // ---------- nav / units ----------
+  go(route) { this.setState({ route }); }
+  setUnit(unit) {
+    if (unit === this.state.unit) return;
+    // convert current draft display values
+    this.setState(s => {
+      const m = this.draftToMetric(); // metric from current
+      const pd = { ...s.pd };
+      if (unit === 'imperial') { pd.weight = m.weightKg ? Math.round(m.weightKg / 0.453592) : ''; const ti = m.heightCm / 2.54; pd.heightFt = m.heightCm ? Math.floor(ti / 12) : ''; pd.heightIn = m.heightCm ? Math.round(ti - Math.floor(ti / 12) * 12) : ''; pd.heightCm = ''; }
+      else { pd.weight = m.weightKg || ''; pd.heightCm = m.heightCm || ''; pd.heightFt = ''; pd.heightIn = ''; }
+      return { unit, pd };
+    });
+  }
+
+  consumedToday() {
+    const ref = new Date();
+    const meals = this.state.meals.filter(m => this.sameDay(m.consumedAt, ref));
+    return meals.reduce((a, m) => ({ calories: a.calories + m.totalCalories, protein: a.protein + m.totalProteinGrams, carbs: a.carbs + m.totalCarbohydrateGrams, fat: a.fat + m.totalFatGrams }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
+  }
+
+  // ---------- render ----------
+  renderVals() {
+    const s = this.state;
+    const COL = { calories: '#C05A34', protein: '#5B9E6A', carbs: '#E0A43B', fat: '#9B6FB0' };
+    const disclaimer = 'Nutrition values, daily targets, and meal recommendations are estimates for general wellness purposes. They are not medical advice and may not be appropriate for people with medical conditions, eating disorders, pregnancy, or specialized dietary needs.';
+    const route = s.route;
+    const hasProfile = !!s.profile;
+
+    // nav
+    const navItems = [ { key: 'dashboard', label: 'Dashboard' }, { key: 'reports', label: 'Reports' }, { key: 'profile', label: 'Profile' } ];
+    const navBtn = (active) => 'border: none; cursor: pointer; padding: 8px 15px; border-radius: 10px; font-size: 14px; font-weight: 600; ' + (active ? 'background: #2C2620; color: #fff;' : 'background: transparent; color: #7A7166;');
+    const nav = navItems.map(n => ({ label: n.label, style: navBtn(route === n.key), onClick: () => this.go(n.key) }));
+
+    // ----- dashboard values -----
+    const t = s.targets || { calories: 0, proteinGrams: 0, carbohydrateGrams: 0, fatGrams: 0 };
+    const c = this.consumedToday();
+    const clampPct = (x) => Math.max(0, Math.min(100, x));
+    const macroDef = [
+      { key: 'protein', label: 'Protein', consumed: c.protein, target: t.proteinGrams, color: COL.protein },
+      { key: 'carbs', label: 'Carbs', consumed: c.carbs, target: t.carbohydrateGrams, color: COL.carbs },
+      { key: 'fat', label: 'Fat', consumed: c.fat, target: t.fatGrams, color: COL.fat },
+    ];
+    const macroRows = macroDef.map(m => {
+      const pct = m.target ? Math.round((m.consumed / m.target) * 100) : 0;
+      const over = m.consumed - m.target;
+      return { label: m.label, color: m.color, consumed: m.consumed, target: m.target, pct,
+        barPct: clampPct(pct), statusColor: over > 0 ? '#C0574A' : '#5B9E6A',
+        statusLabel: over > 0 ? (over + ' g over target') : ((m.target - m.consumed) + ' g remaining') };
+    });
+    const calPct = t.calories ? Math.round((c.calories / t.calories) * 100) : 0;
+    const calOver = c.calories - t.calories;
+    const todayMealsRaw = s.meals.filter(m => this.sameDay(m.consumedAt, new Date())).sort((a, b) => new Date(b.consumedAt) - new Date(a.consumedAt));
+    const icon = { breakfast: '🍳', lunch: '🥗', dinner: '🍽️', snack: '🍎', unspecified: '🍴' };
+    const todayMeals = todayMealsRaw.map(m => ({
+      icon: icon[m.mealType] || '🍴', typeLabel: m.mealType === 'unspecified' ? 'Meal' : m.mealType,
+      time: new Date(m.consumedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      summary: m.items.slice(0, 3).map(i => i.name).join(', ') + (m.items.length > 3 ? '…' : ''),
+      cal: m.totalCalories, p: m.totalProteinGrams, c: m.totalCarbohydrateGrams, f: m.totalFatGrams,
+      onOpen: () => this.openMeal(m.id),
+    }));
+    const goalLabels = { maintain_weight: 'Maintain weight', lose_weight_gradually: 'Lose weight gradually', gain_muscle_gradually: 'Gain muscle gradually', improve_general_fitness: 'Improve general fitness' };
+    const hr = new Date().getHours();
+
+    // clarify rows with handlers
+    const clarifyRows = (s.clarifyRows || []).map((r, i) => ({ text: r.text, answer: r.answer, onChange: (e) => { const v = e.target.value; this.setState(st => ({ clarifyRows: st.clarifyRows.map((x, idx) => idx === i ? { ...x, answer: v } : x) })); } }));
+
+    // ----- draft (meal review) -----
+    const d = s.draft;
+    let draftItems = [], draftTotals = { calories: 0, protein: 0, carbs: 0, fat: 0 }, draftAssumptions = [];
+    if (d) {
+      draftItems = d.items.map((it, i) => ({
+        name: it.name, unit: it.unit, quantity: it.quantity, prep: it.preparation || '',
+        calories: it.calories, proteinGrams: it.proteinGrams, carbohydrateGrams: it.carbohydrateGrams, fatGrams: it.fatGrams,
+        onName: (e) => this.setItem(i, { name: e.target.value }),
+        onUnit: (e) => this.setItem(i, { unit: e.target.value }),
+        onQty: (e) => this.changeQty(i, e.target.value),
+        onCal: (e) => this.setItem(i, { calories: e.target.value }),
+        onProt: (e) => this.setItem(i, { proteinGrams: e.target.value }),
+        onCarb: (e) => this.setItem(i, { carbohydrateGrams: e.target.value }),
+        onFat: (e) => this.setItem(i, { fatGrams: e.target.value }),
+        onRemove: () => this.removeItem(i),
+      }));
+      draftTotals = this.sumItems(d.items);
+      draftAssumptions = d.assumptions || [];
+    }
+
+    // ----- profile values -----
+    const pd = s.pd;
+    const unit = s.unit;
+    const previewP = this.livePreviewProfile();
+    const pt = this.computeTargets(previewP);
+    const previewTargets = [
+      { label: 'Calories', value: pt.calories, unit: 'kcal', color: COL.calories },
+      { label: 'Protein', value: pt.proteinGrams, unit: 'g', color: COL.protein },
+      { label: 'Carbs', value: pt.carbohydrateGrams, unit: 'g', color: COL.carbs },
+      { label: 'Fat', value: pt.fatGrams, unit: 'g', color: COL.fat },
+    ];
+    const goalKeys = ['maintain_weight', 'lose_weight_gradually', 'gain_muscle_gradually', 'improve_general_fitness'];
+    const goalOptions = goalKeys.map(k => {
+      const sel = pd.fitnessGoal === k;
+      return { label: goalLabels[k], selected: sel, dot: sel ? '#C05A34' : '#D9CEBB',
+        style: 'display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; cursor: pointer; padding: 11px 13px; border-radius: 11px; font-size: 14px; font-weight: 500; border: 1.5px solid ' + (sel ? '#C05A34' : '#E7DECE') + '; background: ' + (sel ? '#FBF1EB' : '#fff') + '; color: #2C2620;',
+        onSelect: () => this.setState(st => ({ pd: { ...st.pd, fitnessGoal: k } })) };
+    });
+    const segBtn = (active) => 'border: none; cursor: pointer; padding: 7px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; ' + (active ? 'background: #fff; color: #2C2620; box-shadow: 0 1px 3px rgba(0,0,0,.08);' : 'background: transparent; color: #7A7166;');
+
+    // ----- reports -----
+    const dayMap = {};
+    s.meals.forEach(m => { const dt = new Date(m.consumedAt); const key = dt.toDateString(); if (!dayMap[key]) dayMap[key] = { date: dt, cal: 0, p: 0, cb: 0, f: 0 }; const g = dayMap[key]; g.cal += m.totalCalories; g.p += m.totalProteinGrams; g.cb += m.totalCarbohydrateGrams; g.f += m.totalFatGrams; });
+    const days = Object.values(dayMap).sort((a, b) => b.date - a.date);
+    const within = (cons, targ) => { const dev = Math.abs(cons - targ) / (targ || 1); return dev <= 0.1; };
+    const reportDays = days.map(g => {
+      const mk = (label, cons, targ, color, unit) => {
+        const v = cons - targ; const pct = targ ? clampPct(Math.round(cons / targ * 100)) : 0;
+        let varLabel, varColor;
+        if (targ === 0) { varLabel = 'No target'; varColor = '#9A9081'; }
+        else if (Math.abs(v) / targ <= 0.1) { varLabel = 'Within range'; varColor = '#5B9E6A'; }
+        else if (v > 0) { varLabel = '+' + v + ' ' + unit + ' above'; varColor = '#C0574A'; }
+        else { varLabel = v + ' ' + unit + ' below'; varColor = '#9A9081'; }
+        return { label, color, consumed: cons, target: targ, unit, pct, varLabel, varColor };
+      };
+      const calWithin = within(g.cal, t.calories);
+      let statusLabel, badgeBg, badgeColor;
+      if (t.calories === 0) { statusLabel = 'No target set'; badgeBg = '#EFE8DA'; badgeColor = '#9A9081'; }
+      else if (calWithin) { statusLabel = 'Within target range'; badgeBg = '#EAF3E6'; badgeColor = '#4C8659'; }
+      else if (g.cal > t.calories) { statusLabel = 'Above target'; badgeBg = '#FBEEE9'; badgeColor = '#C0574A'; }
+      else { statusLabel = 'Below target'; badgeBg = '#F3EEF7'; badgeColor = '#7E5E93'; }
+      const isToday = this.sameDay(g.date.toISOString(), new Date());
+      return { dateLabel: isToday ? 'Today · ' + g.date.toLocaleDateString([], { month: 'short', day: 'numeric' }) : g.date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }),
+        statusLabel, badgeBg, badgeColor,
+        rows: [ mk('Calories', g.cal, t.calories, COL.calories, 'kcal'), mk('Protein', g.p, t.proteinGrams, COL.protein, 'g'), mk('Carbs', g.cb, t.carbohydrateGrams, COL.carbs, 'g'), mk('Fat', g.f, t.fatGrams, COL.fat, 'g') ] };
+    });
+    const avg = (arr, f) => arr.length ? Math.round(arr.reduce((a, x) => a + f(x), 0) / arr.length) : 0;
+    const reportSummary = [
+      { label: 'Days logged', value: days.length, sub: 'in history' },
+      { label: 'Avg calories', value: avg(days, x => x.cal), sub: 'target ' + t.calories },
+      { label: 'Avg protein', value: avg(days, x => x.p) + ' g', sub: 'target ' + t.proteinGrams + ' g' },
+      { label: 'Within range', value: days.filter(g => within(g.cal, t.calories)).length + '/' + days.length, sub: 'calorie days' },
+    ];
+
+    // reco
+    const reco = s.reco;
+    const recoMacros = reco ? [
+      { label: 'Calories', value: reco.estimatedNutrition.calories + ' kcal', color: COL.calories },
+      { label: 'Protein', value: reco.estimatedNutrition.proteinGrams + ' g', color: COL.protein },
+      { label: 'Carbs', value: reco.estimatedNutrition.carbohydrateGrams + ' g', color: COL.carbs },
+      { label: 'Fat', value: reco.estimatedNutrition.fatGrams + ' g', color: COL.fat },
+    ] : [];
+
+    const btnPrimary = (busy) => 'background: ' + (busy ? '#D69B84' : '#C05A34') + '; color: #fff; border: none; padding: 12px 22px; border-radius: 12px; font-weight: 600; font-size: 15px; cursor: ' + (busy ? 'default' : 'pointer') + '; box-shadow: 0 2px 0 #A6472A;';
+
+    return {
+      // nav / route
+      nav, goHome: () => this.go('dashboard'), goProfile: () => this.go('profile'),
+      isDashboard: route === 'dashboard', isMeal: route === 'meal', isProfile: route === 'profile', isReports: route === 'reports',
+      disclaimer,
+
+      // dashboard
+      hasProfile, noProfile: !hasProfile,
+      greeting: hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening',
+      todayLabel: new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }),
+      goalLabel: hasProfile ? goalLabels[s.profile.fitnessGoal] : '',
+      calTarget: t.calories, calConsumed: c.calories, calPct, calBarPct: clampPct(calPct),
+      calRemainDisplay: calOver > 0 ? (calOver + ' over') : ((t.calories - c.calories) + ' left'),
+      calStatusWord: calOver > 0 ? 'over' : 'remaining',
+      macroRows,
+      todayMeals, noMealsToday: todayMeals.length === 0,
+
+      // entry
+      entryText: s.entryText, entryMealType: s.entryMealType, entryWhen: s.entryWhen,
+      onEntryChange: (e) => this.setState({ entryText: e.target.value }),
+      onMealTypeChange: (e) => this.setState({ entryMealType: e.target.value }),
+      onWhenChange: (e) => this.setState({ entryWhen: e.target.value }),
+      submitMeal: this.submitMeal, entryBusy: s.entryBusy, entryError: s.entryError,
+      submitLabel: s.entryBusy ? 'Thinking…' : 'Estimate meal', submitStyle: btnPrimary(s.entryBusy),
+      showClarify: !!(s.clarifyRows && s.clarifyRows.length), clarifyRows,
+      estimateWithAnswers: this.estimateWithAnswers, skipClarify: this.skipClarify,
+
+      // reco
+      noReco: !reco, hasReco: !!reco, reco: reco || { title: '', description: '', portions: [], rationale: '' },
+      recoMacros, recoHasPortions: !!(reco && reco.portions && reco.portions.length),
+      recoBusy: s.recoBusy, recoBtnLabel: s.recoBusy ? 'Finding a good fit…' : 'Recommend my next meal',
+      recoBtnStyle: 'background: #2C2620; color: #fff; border: none; padding: 13px 24px; border-radius: 12px; font-weight: 600; font-size: 15px; cursor: ' + (s.recoBusy ? 'default' : 'pointer') + ';',
+      getReco: this.getReco, dismissReco: this.dismissReco, logReco: this.logReco,
+      recoFeedback: s.recoFeedback, onFeedbackChange: (e) => this.setState({ recoFeedback: e.target.value }),
+      refineReco: this.refineReco, refineBtnStyle: btnPrimary(s.recoBusy),
+      recoHistoryShown: s.recoRefineCount > 0, recoRefineCount: s.recoRefineCount,
+
+      // meal review
+      mealHeading: d && d.id ? 'Edit meal' : 'Review your meal',
+      draftOriginal: d ? d.originalInput : '',
+      draftMealType: d ? d.mealType : 'unspecified', draftWhen: d ? this.toLocalInput(d.consumedAt) : this.nowLocal(),
+      onDraftTypeChange: (e) => this.updateDraft({ mealType: e.target.value }),
+      onDraftWhenChange: (e) => this.updateDraft({ consumedAt: new Date(e.target.value).toISOString() }),
+      draftItems, draftTotals: { calories: draftTotals.calories, protein: draftTotals.protein, carbs: draftTotals.carbs, fat: draftTotals.fat },
+      hasAssumptions: draftAssumptions.length > 0, draftAssumptions,
+      addItem: this.addItem, saveMeal: this.saveMeal, cancelMeal: this.cancelMeal, deleteMeal: this.deleteMeal,
+      saveLabel: d && d.id ? 'Save changes' : 'Save meal', draftSaved: !!(d && d.id),
+
+      // profile
+      pd, weightUnit: unit === 'imperial' ? 'lb' : 'kg', heightUnit: unit === 'imperial' ? 'ft / in' : 'cm',
+      isMetricUnits: unit === 'metric', isImperialUnits: unit === 'imperial',
+      metricBtnStyle: segBtn(unit === 'metric'), imperialBtnStyle: segBtn(unit === 'imperial'),
+      setMetric: () => this.setUnit('metric'), setImperial: () => this.setUnit('imperial'),
+      onAge: (e) => this.setState(st => ({ pd: { ...st.pd, age: e.target.value } })),
+      onSex: (e) => this.setState(st => ({ pd: { ...st.pd, sex: e.target.value } })),
+      onWeight: (e) => this.setState(st => ({ pd: { ...st.pd, weight: e.target.value } })),
+      onHeightCm: (e) => this.setState(st => ({ pd: { ...st.pd, heightCm: e.target.value } })),
+      onHeightFt: (e) => this.setState(st => ({ pd: { ...st.pd, heightFt: e.target.value } })),
+      onHeightIn: (e) => this.setState(st => ({ pd: { ...st.pd, heightIn: e.target.value } })),
+      onActivity: (e) => this.setState(st => ({ pd: { ...st.pd, activityLevel: e.target.value } })),
+      onDiet: (e) => this.setState(st => ({ pd: { ...st.pd, diet: e.target.value } })),
+      onGoalText: (e) => this.setState(st => ({ pd: { ...st.pd, goalText: e.target.value } })),
+      interpretGoal: this.interpretGoal, goalBusy: s.goalBusy, goalError: s.goalError,
+      interpretBtnStyle: btnPrimary(s.goalBusy).replace('12px 22px', '11px 18px').replace('15px', '14px'),
+      goalOptions, previewTargets,
+      saveProfile: this.saveProfile, profileSaveLabel: s.profileSaved ? 'Save profile' : 'Create profile & see targets',
+
+      // reports
+      hasReportData: reportDays.length > 0, noReportData: reportDays.length === 0,
+      reportDays, reportSummary,
+    };
+  }
+}
+</script>
+</body>
+</html>
