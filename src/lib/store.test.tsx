@@ -27,6 +27,9 @@ const state = (r: { current: MacroStoreValue }) => r.current.state!;
 
 beforeEach(() => {
   push.mockClear();
+  // The store persists to localStorage, so each test needs a clean one —
+  // otherwise the previous test's meals restore instead of the seed.
+  localStorage.clear();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(new Date(2026, 6, 13, 14, 30)); // Mon 13 Jul 2026, 2:30pm local
 });

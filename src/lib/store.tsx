@@ -2,9 +2,9 @@
 
 // The app's single source of truth, and the seam a real backend swaps into.
 //
-// State lives in memory only — there is no persistence, so a refresh resets to
-// the seed. That is deliberate (PLAN §13.1): when a backend arrives, only this
-// file changes.
+// State is persisted to localStorage — see persist.ts for what is stored and
+// how it is validated on the way back in. There is no server; localStorage is
+// the whole backend.
 //
 // Why an external store rather than useState:
 //
@@ -12,8 +12,12 @@
 //   entry timestamp defaults to. If the seed were built during render, a server
 //   in UTC and a browser in another timezone could disagree about what "today"
 //   is, and hydration would fail. So the store starts empty, `getServerSnapshot`
-//   returns null, and the seed is installed after mount. The first client render
+//   returns null, and state is installed after mount. The first client render
 //   matches the server exactly; the data arrives immediately after.
+//
+//   Loading from storage has the same constraint and the same answer: it happens
+//   in `init()`, from an effect. Nothing in this file may read localStorage
+//   during render.
 //
 //   It also means async actions can read the freshest state directly via
 //   getState() instead of closing over a possibly-stale render snapshot.
@@ -45,6 +49,7 @@ import {
   rescaleItem,
   sumItems,
 } from "./nutrition";
+import { loadMeals, loadSession, saveMeals, saveSession, type PersistedSession } from "./persist";
 import { createSeedState } from "./seed";
 import type {
   ClarifyRow,
@@ -90,9 +95,52 @@ export interface MacroState {
   recoError: string;
   recoFeedback: string;
   recoRefineCount: number;
+
+  // set when a write to localStorage fails; the app keeps working from memory
+  storageError: string;
 }
 
 const USER_ID = "u1";
+
+/** PRD §17 lists persistence failure as an error state the app has to own. */
+const STORAGE_ERROR =
+  "Couldn't save to this browser's storage. Your changes are here for now, but may not survive a refresh.";
+
+/**
+ * Long enough that a burst of typing is one write, short enough that a user who
+ * closes the tab a moment after they stop typing keeps their work. The
+ * visibility flush (see the provider) covers the rest.
+ */
+const SESSION_DEBOUNCE_MS = 400;
+
+/** The fields of the session slice — the in-progress work that survives a reload. */
+const SESSION_FIELDS = [
+  "entryText",
+  "entryMealType",
+  "entryWhen",
+  "clarifyRows",
+  "draft",
+  "reco",
+  "recoRefineCount",
+] as const satisfies readonly (keyof PersistedSession)[];
+
+const sessionOf = (s: MacroState): PersistedSession => ({
+  entryText: s.entryText,
+  entryMealType: s.entryMealType,
+  entryWhen: s.entryWhen,
+  clarifyRows: s.clarifyRows,
+  draft: s.draft,
+  reco: s.reco,
+  recoRefineCount: s.recoRefineCount,
+});
+
+// Every update is immutable, so identity is enough to spot a change.
+const sessionChanged = (a: MacroState, b: MacroState): boolean =>
+  SESSION_FIELDS.some((k) => a[k] !== b[k]);
+
+/** A draft being created or discarded — as opposed to edited keystroke by keystroke. */
+const draftAppearedOrVanished = (a: MacroState, b: MacroState): boolean =>
+  (a.draft === null) !== (b.draft === null);
 
 const newId = (prefix: string): string =>
   `${prefix}-${globalThis.crypto.randomUUID().slice(0, 8)}`;
@@ -138,6 +186,7 @@ function createInitialState(now: Date): MacroState {
     recoError: "",
     recoFeedback: "",
     recoRefineCount: 0,
+    storageError: "",
   };
 }
 
@@ -175,18 +224,95 @@ export class MacroStore {
     for (const l of this.listeners) l();
   }
 
-  /** Install the seed. Idempotent, so React's double-invoked effects are harmless. */
+  /**
+   * Restore from storage, falling back to the seed on a first run. Idempotent,
+   * so React's double-invoked effects are harmless.
+   *
+   * Called from an effect, never during render — this is the only place the app
+   * reads localStorage, and reading it during render would reintroduce the
+   * hydration mismatch the null server snapshot exists to prevent.
+   */
   init(now: Date = new Date()): void {
     if (this.state) return;
-    this.state = createInitialState(now);
+
+    const seeded = createInitialState(now);
+    const meals = loadMeals();
+    const session = loadSession();
+
+    // `null` means "nothing stored" — a first run. An empty array means the user
+    // deleted every meal, and must NOT be re-seeded with the demo data they just
+    // cleared. The two are not interchangeable.
+    this.state = {
+      ...seeded,
+      ...(meals ? { meals } : {}),
+      ...(session ?? {}),
+    };
+
+    // Freeze the seed on first run. Its history is built relative to "now", so
+    // leaving it unwritten would let yesterday's meals follow the user around
+    // the calendar on every reload.
+    if (!meals && !saveMeals(this.state.meals)) {
+      this.state = { ...this.state, storageError: STORAGE_ERROR };
+    }
+
     this.emit();
   }
 
   private set(patch: Partial<MacroState>): void {
-    if (!this.state) return;
-    this.state = { ...this.state, ...patch };
+    const prev = this.state;
+    if (!prev) return;
+
+    let next: MacroState = { ...prev, ...patch };
+
+    // Meals change only on a save or a delete — discrete and rare, so they are
+    // written immediately. A failed write must not roll back the change: the
+    // user's edit still stands in memory, they just get told it may not last.
+    if (next.meals !== prev.meals && !saveMeals(next.meals)) {
+      next = { ...next, storageError: STORAGE_ERROR };
+    }
+
+    this.state = next;
+
+    // The session slice changes on every keystroke, so it is debounced — except
+    // when a draft appears or disappears. That is a discrete event, and the one
+    // the user is most likely to reload on top of: an estimate is a whole AI
+    // call, and the review screen is where they sit and read. Waiting out a
+    // debounce there would leave a window in which a refresh loses it.
+    if (draftAppearedOrVanished(prev, next)) this.flushSession();
+    else if (sessionChanged(prev, next)) this.queueSession();
+
     this.emit();
   }
+
+  // ----- persistence --------------------------------------------------------
+
+  private sessionTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private queueSession(): void {
+    if (this.sessionTimer !== null) clearTimeout(this.sessionTimer);
+    this.sessionTimer = setTimeout(this.flushSession, SESSION_DEBOUNCE_MS);
+  }
+
+  /**
+   * Write any pending session state now. The provider calls this when the tab is
+   * hidden — mobile browsers discard backgrounded tabs without warning, and a
+   * debounce timer that never fires would take the last few keystrokes with it.
+   */
+  flushSession = (): void => {
+    if (this.sessionTimer !== null) {
+      clearTimeout(this.sessionTimer);
+      this.sessionTimer = null;
+    }
+
+    const s = this.state;
+    if (!s) return;
+
+    if (!saveSession(sessionOf(s)) && !s.storageError) {
+      this.set({ storageError: STORAGE_ERROR });
+    }
+  };
+
+  dismissStorageError = (): void => this.set({ storageError: "" });
 
   private update(fn: (s: MacroState) => Partial<MacroState>): void {
     if (!this.state) return;
@@ -513,10 +639,10 @@ export class MacroStore {
   };
 }
 
-/** What components see: the current state (null until seeded) plus every action. */
+/** What components see: the current state (null until loaded) plus every action. */
 export type MacroStoreValue = { state: MacroState | null } & Omit<
   MacroStore,
-  "subscribe" | "getSnapshot" | "getServerSnapshot" | "init" | "setNavigate"
+  "subscribe" | "getSnapshot" | "getServerSnapshot" | "init" | "setNavigate" | "flushSession"
 >;
 
 const StoreContext = createContext<MacroStoreValue | null>(null);
@@ -538,9 +664,25 @@ export function MacroStoreProvider({ children }: { children: ReactNode }) {
     store.setNavigate(navigate);
   }, [store, navigate]);
 
-  // Seed after mount — never during render. See the note at the top of the file.
+  // Load after mount — never during render. See the note at the top of the file.
   useEffect(() => {
     store.init();
+  }, [store]);
+
+  // A backgrounded tab can be killed without further notice, so write any
+  // debounced work before it goes away. `pagehide` is the reliable signal on
+  // mobile Safari, where `beforeunload` often never fires.
+  useEffect(() => {
+    const flush = () => {
+      if (document.visibilityState === "hidden") store.flushSession();
+    };
+
+    window.addEventListener("pagehide", store.flushSession);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      window.removeEventListener("pagehide", store.flushSession);
+      document.removeEventListener("visibilitychange", flush);
+    };
   }, [store]);
 
   // Actions are bound instance methods, so they are stable for the store's lifetime.
@@ -572,6 +714,7 @@ export function MacroStoreProvider({ children }: { children: ReactNode }) {
       refineReco: store.refineReco,
       dismissReco: store.dismissReco,
       logReco: store.logReco,
+      dismissStorageError: store.dismissStorageError,
     }),
     [state, store],
   );

@@ -8,12 +8,13 @@ import { RecommendationBlock } from "@/components/dashboard/RecommendationCard";
 import { TodayMeals } from "@/components/dashboard/TodayMeals";
 import { Card } from "@/components/ui/Card";
 import { PageSkeleton } from "@/components/ui/EmptyState";
+import { StorageBanner } from "@/components/ui/StorageBanner";
 import { GOAL_LABELS, MACRO_COLORS, greeting, longDate } from "@/lib/format";
 import { consumedOn } from "@/lib/nutrition";
 import { useMacroStore } from "@/lib/store";
 
 export default function DashboardPage() {
-  const { state } = useMacroStore();
+  const { state, dismissStorageError } = useMacroStore();
 
   if (!state) return <PageSkeleton />;
 
@@ -65,6 +66,8 @@ export default function DashboardPage() {
 
   return (
     <>
+      <StorageBanner message={state.storageError} onDismiss={dismissStorageError} />
+
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-4">
         <div>
           <h1 className="display-tighter text-[30px] font-bold">{greeting(now.getHours())}</h1>

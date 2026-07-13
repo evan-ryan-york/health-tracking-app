@@ -65,7 +65,7 @@ Deployment target is Vercel via `npx vercel` (no git remote; there is a local-on
 
 3. **Tailwind utilities, not inline styles.** The prototype uses inline `style="..."` strings everywhere. Re-express them as Tailwind classes against a theme (§3). The result should be visually near-identical but idiomatic Tailwind. Pixel-exactness is desirable; literal markup copying is not.
 
-4. **In-memory React Context store. No persistence.** The prototype persists to `localStorage` under key `macroEstimate.v1`. **Deliberately drop this** — storage is a later phase. The context provider is the seam that a real backend swaps into. State resets on refresh; that is expected and acceptable for now.
+4. **React Context store, persisted to `localStorage`.** ~~Deliberately drop persistence — storage is a later phase.~~ **Superseded:** the storage phase has landed for the dashboard's data. See `docs/STORAGE_PLAN.md`. The context provider remains the seam a real backend swaps into.
 
 5. **AI is stubbed behind a module boundary.** All four AI operations get real async signatures and canned responses in `src/lib/ai.ts`. Real Claude calls later replace only that file. See §7 — this is important, because the design has loading, error, and retry UI that must remain reachable.
 
@@ -673,7 +673,7 @@ Test at 375px and 1280px. Then: keyboard-only traversal of the whole loop; visib
 
 Carry these forward rather than silently solving them:
 
-1. **No persistence.** State resets on refresh. The prototype used `localStorage`; that was dropped on purpose. `store.tsx` is the swap point.
+1. ~~**No persistence.** State resets on refresh.~~ **Closed.** Meals and in-progress work now persist to `localStorage` (`src/lib/persist.ts`, `docs/STORAGE_PLAN.md`). The profile is persisted separately.
 2. **No real AI.** `ai.ts` returns canned data. Its function signatures are the contract for the real implementation.
 3. **No date range selector on Reports.** PRD §15 asks for one; the design has none. Deferred.
 4. **`userId` is hardcoded** to `'u1'`. There is no auth and no multi-user support (PRD §24 puts that out of scope).
