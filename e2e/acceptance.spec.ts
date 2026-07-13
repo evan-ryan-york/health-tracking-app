@@ -1,14 +1,22 @@
 import { test, expect, type Page } from "@playwright/test";
 
+import { seedApp } from "./seed";
+
 // Walks the PRD §25 acceptance list against the real app in a browser.
-// Everything renders client-side after the store seeds, so these tests are the
-// only thing that actually proves the screens work end to end.
+// Everything renders client-side after the store hydrates from localStorage, so
+// these tests are the only thing that actually proves the screens work end to end.
+//
+// Each test plants a returning user's saved state first (see ./seed). A browser
+// with nothing saved is a brand-new user, and that path has its own spec:
+// persistence.spec.ts.
 
 const dashboardReady = async (page: Page) => {
   await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/ })).toBeVisible();
 };
 
 test.beforeEach(async ({ page }) => {
+  await seedApp(page);
+
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => {
@@ -349,65 +357,4 @@ test("16 — the 'no meals today' empty state renders once today's meals are del
   await expect(page.getByRole("region", { name: "Calories" })).toContainText(
     "0 of 2960 kcal consumed",
   );
-});
-
-// --- persistence ------------------------------------------------------------
-// The store writes to localStorage (see src/lib/persist.ts). These are the only
-// tests that exercise a genuine browser reload, which is the whole point of it.
-
-test("13 — a logged meal survives a reload", async ({ page }) => {
-  await page.goto("/");
-  await dashboardReady(page);
-
-  await page.getByLabel("Describe it naturally").fill("150g grilled chicken breast and 1 cup rice");
-  await page.getByRole("button", { name: "Estimate meal" }).click();
-  await expect(page.getByRole("heading", { name: "Review your meal" })).toBeVisible();
-  await page.getByRole("button", { name: "Save meal" }).click();
-  await expect(page).toHaveURL("/");
-
-  const hero = page.getByRole("region", { name: "Calories" });
-  const consumed = await hero.textContent();
-
-  await page.reload();
-  await dashboardReady(page);
-
-  // The meal is back, with its estimated items and its contribution to the rings.
-  await expect(page.getByRole("listitem").first()).toContainText(/grilled chicken/i);
-  await expect(page.getByRole("listitem")).toHaveCount(3); // 2 seeded + the new one
-  await expect(hero).toHaveText(consumed!);
-});
-
-test("13 — a deletion survives a reload, and the seed is not handed back", async ({ page }) => {
-  await page.goto("/");
-  await dashboardReady(page);
-
-  await page.locator('a[href^="/meals/"]').first().click();
-  await page.getByRole("button", { name: "Delete meal" }).click();
-  await expect(page).toHaveURL("/");
-
-  await page.reload();
-  await dashboardReady(page);
-
-  await expect(page.locator('a[href^="/meals/"]')).toHaveCount(1);
-});
-
-test("13 — an unsaved estimate survives a reload of the review screen", async ({ page }) => {
-  // Without persistence this refresh drops the AI's estimate and bounces the
-  // user back to the dashboard with nothing to show for it.
-  await page.goto("/");
-  await dashboardReady(page);
-
-  await page.getByLabel("Describe it naturally").fill("150g grilled chicken breast and 1 cup rice");
-  await page.getByRole("button", { name: "Estimate meal" }).click();
-  await expect(page.getByRole("heading", { name: "Review your meal" })).toBeVisible();
-
-  await page.reload();
-
-  await expect(page.getByRole("heading", { name: "Review your meal" })).toBeVisible();
-  await expect(page).toHaveURL("/meals/new");
-
-  // And it is still saveable from there.
-  await page.getByRole("button", { name: "Save meal" }).click();
-  await expect(page).toHaveURL("/");
-  await expect(page.getByRole("listitem")).toHaveCount(3);
 });

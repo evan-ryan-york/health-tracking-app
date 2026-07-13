@@ -2,22 +2,20 @@
 
 // The app's single source of truth, and the seam a real backend swaps into.
 //
-// State is persisted to localStorage — see persist.ts for what is stored and
-// how it is validated on the way back in. There is no server; localStorage is
-// the whole backend.
+// State is persisted to localStorage (see storage.ts), so a refresh restores the
+// user's profile, targets and meals. A user with nothing stored starts genuinely
+// empty — no profile, no meals, no targets — and the dashboard shows the "set up
+// your profile" empty state (PRD §16). The app never invents a person.
 //
 // Why an external store rather than useState:
 //
-//   Everything here depends on "now" — which meals count as today, what the
-//   entry timestamp defaults to. If the seed were built during render, a server
-//   in UTC and a browser in another timezone could disagree about what "today"
-//   is, and hydration would fail. So the store starts empty, `getServerSnapshot`
-//   returns null, and state is installed after mount. The first client render
-//   matches the server exactly; the data arrives immediately after.
-//
-//   Loading from storage has the same constraint and the same answer: it happens
-//   in `init()`, from an effect. Nothing in this file may read localStorage
-//   during render.
+//   Everything here depends on things that exist only in the browser — the saved
+//   state, and "now" (which meals count as today, what the entry timestamp
+//   defaults to). If hydration ran during render, a server with no localStorage
+//   and a browser with one would disagree, and React would blow up. So the store
+//   starts null, `getServerSnapshot` returns null, and the saved state is loaded
+//   after mount. The first client render matches the server exactly; the data
+//   arrives immediately after.
 //
 //   It also means async actions can read the freshest state directly via
 //   getState() instead of closing over a possibly-stale render snapshot.
@@ -43,14 +41,23 @@ import {
   consumedOn,
   convertDraftUnits,
   draftToMetric,
+  hasProfileErrors,
   nowLocal,
   profileToDraft,
   remaining as remainingOf,
   rescaleItem,
   sumItems,
+  validateProfileDraft,
+  type ProfileErrors,
 } from "./nutrition";
-import { loadMeals, loadSession, saveMeals, saveSession, type PersistedSession } from "./persist";
-import { createSeedState } from "./seed";
+import {
+  loadSession,
+  loadState,
+  saveSession,
+  saveState,
+  type PersistedSession,
+  type PersistedState,
+} from "./storage";
 import type {
   ClarifyRow,
   DraftFoodItem,
@@ -77,6 +84,8 @@ export interface MacroState {
   goalBusy: boolean;
   goalError: string;
   profileSaved: boolean;
+  /** Per-field errors, shown only after a save has been attempted. */
+  profileErrors: ProfileErrors;
 
   // meal entry
   entryText: string;
@@ -96,33 +105,22 @@ export interface MacroState {
   recoFeedback: string;
   recoRefineCount: number;
 
-  // set when a write to localStorage fails; the app keeps working from memory
+  // set when the browser refuses a write; the app carries on from memory
   storageError: string;
 }
 
 const USER_ID = "u1";
 
-/** PRD §17 lists persistence failure as an error state the app has to own. */
+/** PRD §17 lists persistence failure among the errors the app has to own. */
 const STORAGE_ERROR =
   "Couldn't save to this browser's storage. Your changes are here for now, but may not survive a refresh.";
 
 /**
- * Long enough that a burst of typing is one write, short enough that a user who
- * closes the tab a moment after they stop typing keeps their work. The
- * visibility flush (see the provider) covers the rest.
+ * Long enough that a burst of typing is one write; short enough that a user who
+ * closes the tab a moment after they stop typing keeps their work. The flush on
+ * tab-hide covers the rest.
  */
 const SESSION_DEBOUNCE_MS = 400;
-
-/** The fields of the session slice — the in-progress work that survives a reload. */
-const SESSION_FIELDS = [
-  "entryText",
-  "entryMealType",
-  "entryWhen",
-  "clarifyRows",
-  "draft",
-  "reco",
-  "recoRefineCount",
-] as const satisfies readonly (keyof PersistedSession)[];
 
 const sessionOf = (s: MacroState): PersistedSession => ({
   entryText: s.entryText,
@@ -134,7 +132,20 @@ const sessionOf = (s: MacroState): PersistedSession => ({
   recoRefineCount: s.recoRefineCount,
 });
 
-// Every update is immutable, so identity is enough to spot a change.
+// Every update is immutable, so reference identity is enough to spot a change.
+const persistentSliceChanged = (a: MacroState, b: MacroState): boolean =>
+  a.profile !== b.profile || a.targets !== b.targets || a.meals !== b.meals || a.unit !== b.unit;
+
+const SESSION_FIELDS = [
+  "entryText",
+  "entryMealType",
+  "entryWhen",
+  "clarifyRows",
+  "draft",
+  "reco",
+  "recoRefineCount",
+] as const satisfies readonly (keyof PersistedSession & keyof MacroState)[];
+
 const sessionChanged = (a: MacroState, b: MacroState): boolean =>
   SESSION_FIELDS.some((k) => a[k] !== b[k]);
 
@@ -161,9 +172,16 @@ const toFoodItem = (it: DraftFoodItem): FoodItem => ({
   fatGrams: Number(it.fatGrams) || 0,
 });
 
-function createInitialState(now: Date): MacroState {
-  const { profile, targets, meals } = createSeedState(now);
-  const unit = profile.measurementSystem;
+/** What a user with nothing saved sees: no profile, no meals, no targets. */
+const EMPTY_STATE: PersistedState = {
+  profile: null,
+  targets: computeTargets(null),
+  meals: [],
+  unit: "imperial",
+};
+
+function createInitialState(now: Date, saved: PersistedState | null): MacroState {
+  const { profile, targets, meals, unit } = saved ?? EMPTY_STATE;
 
   return {
     profile,
@@ -173,7 +191,8 @@ function createInitialState(now: Date): MacroState {
     pd: profileToDraft(profile, unit),
     goalBusy: false,
     goalError: "",
-    profileSaved: true,
+    profileSaved: profile !== null,
+    profileErrors: {},
     entryText: "",
     entryMealType: "unspecified",
     entryWhen: nowLocal(),
@@ -225,66 +244,57 @@ export class MacroStore {
   }
 
   /**
-   * Restore from storage, falling back to the seed on a first run. Idempotent,
-   * so React's double-invoked effects are harmless.
-   *
-   * Called from an effect, never during render — this is the only place the app
-   * reads localStorage, and reading it during render would reintroduce the
-   * hydration mismatch the null server snapshot exists to prevent.
+   * Load the saved state, or start empty. Idempotent, so React's double-invoked
+   * effects are harmless. Must run after mount — never during render.
    */
   init(now: Date = new Date()): void {
     if (this.state) return;
 
-    const seeded = createInitialState(now);
-    const meals = loadMeals();
-    const session = loadSession();
-
-    // `null` means "nothing stored" — a first run. An empty array means the user
-    // deleted every meal, and must NOT be re-seeded with the demo data they just
-    // cleared. The two are not interchangeable.
     this.state = {
-      ...seeded,
-      ...(meals ? { meals } : {}),
-      ...(session ?? {}),
+      ...createInitialState(now, loadState()),
+      // The in-progress work, if any. Restoring it separately is what lets a
+      // refresh on the review screen keep an estimate the user has not saved yet.
+      ...(loadSession() ?? {}),
     };
 
-    // Freeze the seed on first run. Its history is built relative to "now", so
-    // leaving it unwritten would let yesterday's meals follow the user around
-    // the calendar on every reload.
-    if (!meals && !saveMeals(this.state.meals)) {
-      this.state = { ...this.state, storageError: STORAGE_ERROR };
-    }
-
     this.emit();
   }
 
+  /**
+   * Every mutation funnels through here, which makes this the one place that has
+   * to write to storage. The two slices are compared separately because they are
+   * written on different schedules — see below.
+   */
   private set(patch: Partial<MacroState>): void {
-    const prev = this.state;
-    if (!prev) return;
+    if (!this.state) return;
 
-    let next: MacroState = { ...prev, ...patch };
+    const before = this.state;
+    this.state = { ...before, ...patch };
 
-    // Meals change only on a save or a delete — discrete and rare, so they are
-    // written immediately. A failed write must not roll back the change: the
-    // user's edit still stands in memory, they just get told it may not last.
-    if (next.meals !== prev.meals && !saveMeals(next.meals)) {
-      next = { ...next, storageError: STORAGE_ERROR };
-    }
-
-    this.state = next;
+    // The durable slice changes only on a save, a delete or a profile edit:
+    // discrete, rare, written at once.
+    if (persistentSliceChanged(before, this.state)) this.persist(this.state);
 
     // The session slice changes on every keystroke, so it is debounced — except
-    // when a draft appears or disappears. That is a discrete event, and the one
-    // the user is most likely to reload on top of: an estimate is a whole AI
-    // call, and the review screen is where they sit and read. Waiting out a
-    // debounce there would leave a window in which a refresh loses it.
-    if (draftAppearedOrVanished(prev, next)) this.flushSession();
-    else if (sessionChanged(prev, next)) this.queueSession();
+    // when a draft appears or vanishes. That is a discrete event, and the one
+    // users are most likely to reload on top of: an estimate is a whole AI call,
+    // and the review screen is where they sit and read it. Waiting out a debounce
+    // there would leave a window in which a refresh loses it.
+    if (draftAppearedOrVanished(before, this.state)) this.flushSession();
+    else if (sessionChanged(before, this.state)) this.queueSession();
 
     this.emit();
   }
 
-  // ----- persistence --------------------------------------------------------
+  /**
+   * A refused write (quota, private mode) is not fatal — the app keeps working
+   * from memory — but the user has to be told, or they will trust a refresh that
+   * is about to lose their meal (PRD §17).
+   */
+  private persist(s: MacroState): void {
+    const ok = saveState({ profile: s.profile, targets: s.targets, meals: s.meals, unit: s.unit });
+    if (!ok && this.state) this.state = { ...this.state, storageError: STORAGE_ERROR };
+  }
 
   private sessionTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -294,9 +304,9 @@ export class MacroStore {
   }
 
   /**
-   * Write any pending session state now. The provider calls this when the tab is
-   * hidden — mobile browsers discard backgrounded tabs without warning, and a
-   * debounce timer that never fires would take the last few keystrokes with it.
+   * Write any pending session state now. The provider also calls this when the
+   * tab is hidden: mobile browsers discard backgrounded tabs without warning, and
+   * a debounce timer that never fires would take the last few keystrokes with it.
    */
   flushSession = (): void => {
     if (this.sessionTimer !== null) {
@@ -521,13 +531,36 @@ export class MacroStore {
 
   // ----- profile ------------------------------------------------------------
 
+  /**
+   * Errors appear on the first failed save, not while the user is still filling
+   * the form in — but once they are showing, they track every edit, so a field
+   * stops complaining the moment it is corrected.
+   */
+  private revalidate(pd: ProfileDraft, unit: MeasurementSystem, showing: boolean): ProfileErrors {
+    return showing ? validateProfileDraft(pd, unit) : {};
+  }
+
   setProfileDraft = (patch: Partial<ProfileDraft>): void =>
-    this.update((s) => ({ pd: { ...s.pd, ...patch } }));
+    this.update((s) => {
+      const pd = { ...s.pd, ...patch };
+      return {
+        pd,
+        profileErrors: this.revalidate(pd, s.unit, hasProfileErrors(s.profileErrors)),
+      };
+    });
 
   setUnit = (unit: MeasurementSystem): void =>
-    this.update((s) =>
-      s.unit === unit ? {} : { unit, pd: convertDraftUnits(s.pd, s.unit, unit) },
-    );
+    this.update((s) => {
+      if (s.unit === unit) return {};
+      const pd = convertDraftUnits(s.pd, s.unit, unit);
+      return {
+        unit,
+        pd,
+        // The bounds describe the same person, but the message must be in the
+        // units on screen — so re-run the check against the new system.
+        profileErrors: this.revalidate(pd, unit, hasProfileErrors(s.profileErrors)),
+      };
+    });
 
   interpretGoalFromText = async (): Promise<void> => {
     const s = this.state;
@@ -549,13 +582,25 @@ export class MacroStore {
   };
 
   saveProfile = (): void => {
+    const s0 = this.state;
+    if (!s0) return;
+
+    // Guard the formula's inputs. Mifflin-St Jeor will happily take a blank form
+    // as a 0 kg person and hand back a floor-clamped target that looks entirely
+    // legitimate on the dashboard, so nothing may reach it unvalidated.
+    const errors = validateProfileDraft(s0.pd, s0.unit);
+    if (hasProfileErrors(errors)) {
+      this.set({ profileErrors: errors });
+      return;
+    }
+
     this.update((s) => {
       const { weightKg, heightCm } = draftToMetric(s.pd, s.unit);
       const now = new Date().toISOString();
 
       const profile: UserProfile = {
         id: s.profile?.id ?? USER_ID,
-        age: Number(s.pd.age) || 30,
+        age: Number(s.pd.age),
         sexForCalculation: s.pd.sex,
         heightCm,
         weightKg,
@@ -571,7 +616,12 @@ export class MacroStore {
         updatedAt: now,
       };
 
-      return { profile, targets: computeTargets(profile), profileSaved: true };
+      return {
+        profile,
+        targets: computeTargets(profile),
+        profileSaved: true,
+        profileErrors: {},
+      };
     });
 
     this.navigate("/");
@@ -639,7 +689,7 @@ export class MacroStore {
   };
 }
 
-/** What components see: the current state (null until loaded) plus every action. */
+/** What components see: the current state (null until seeded) plus every action. */
 export type MacroStoreValue = { state: MacroState | null } & Omit<
   MacroStore,
   "subscribe" | "getSnapshot" | "getServerSnapshot" | "init" | "setNavigate" | "flushSession"
@@ -664,24 +714,24 @@ export function MacroStoreProvider({ children }: { children: ReactNode }) {
     store.setNavigate(navigate);
   }, [store, navigate]);
 
-  // Load after mount — never during render. See the note at the top of the file.
+  // Seed after mount — never during render. See the note at the top of the file.
   useEffect(() => {
     store.init();
   }, [store]);
 
   // A backgrounded tab can be killed without further notice, so write any
-  // debounced work before it goes away. `pagehide` is the reliable signal on
-  // mobile Safari, where `beforeunload` often never fires.
+  // debounced work before it goes away. `pagehide` is the signal that actually
+  // fires on mobile Safari, where `beforeunload` often does not.
   useEffect(() => {
-    const flush = () => {
+    const flushIfHidden = () => {
       if (document.visibilityState === "hidden") store.flushSession();
     };
 
     window.addEventListener("pagehide", store.flushSession);
-    document.addEventListener("visibilitychange", flush);
+    document.addEventListener("visibilitychange", flushIfHidden);
     return () => {
       window.removeEventListener("pagehide", store.flushSession);
-      document.removeEventListener("visibilitychange", flush);
+      document.removeEventListener("visibilitychange", flushIfHidden);
     };
   }, [store]);
 

@@ -1,18 +1,20 @@
-// Persistence behaviour of the store: what survives a refresh, what must not,
-// and what happens when localStorage misbehaves.
+// The in-progress work — a half-typed entry, an unsaved estimate, the current
+// recommendation — and what the app does when the browser refuses to store it.
 //
-// "A refresh" is modelled by mounting a *second* MacroStoreProvider — a fresh
-// store instance reading the same localStorage, which is exactly what a reload
-// is.
+// The durable slice (profile, targets, meals, unit) is covered in store.test.tsx
+// and storage.test.ts. This file is about the volatile slice, which is written
+// under its own key and on its own schedule.
+//
+// "A refresh" is modelled by mounting a *second* MacroStoreProvider: a fresh
+// store instance reading the same localStorage, which is what a reload is.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { MacroStoreProvider, useMacroStore } from "./store";
 import type { MacroStoreValue } from "./store";
-import { MEALS_KEY, SESSION_KEY, loadMeals, loadSession, saveMeals } from "./persist";
 import { createSeedState } from "./seed";
+import { SESSION_KEY, loadSession, saveState } from "./storage";
 
 const push = vi.fn();
 
@@ -25,13 +27,24 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   <MacroStoreProvider>{children}</MacroStoreProvider>
 );
 
+/** A returning user: profile and meals already in storage, as store.test.tsx does it. */
+function seedStorage() {
+  const { profile, targets, meals } = createSeedState(new Date());
+  saveState({ profile, targets, meals, unit: profile.measurementSystem });
+}
+
 async function renderStore() {
   const view = renderHook(() => useMacroStore(), { wrapper });
   await waitFor(() => expect(view.result.current.state).not.toBeNull());
   return view;
 }
 
-/** Mount a fresh store over the current localStorage — i.e. reload the page. */
+async function renderSeeded() {
+  seedStorage();
+  return renderStore();
+}
+
+/** Mount a fresh store over the current storage — i.e. reload the page. */
 const reload = renderStore;
 
 const state = (r: { current: MacroStoreValue }) => r.current.state!;
@@ -43,13 +56,11 @@ const settle = async () => {
   });
 };
 
-const NOW = new Date(2026, 6, 13, 14, 30); // Mon 13 Jul 2026, 2:30pm local
-
 beforeEach(() => {
   push.mockClear();
-  localStorage.clear();
+  window.localStorage.clear();
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  vi.setSystemTime(NOW);
+  vi.setSystemTime(new Date(2026, 6, 13, 14, 30)); // Mon 13 Jul 2026, 2:30pm local
 });
 
 afterEach(() => {
@@ -57,95 +68,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("first run", () => {
-  it("seeds when storage is empty", async () => {
-    const { result } = await renderStore();
-    expect(state(result).meals).toHaveLength(6);
-  });
-
-  it("writes the seed to storage, so the demo history stops drifting with today's date", async () => {
-    // Once seeded, this is the user's data. If it were re-seeded relative to
-    // each new "now", yesterday's logged meals would silently follow the user
-    // around the calendar.
-    await renderStore();
-    expect(loadMeals()).toHaveLength(6);
-  });
-});
-
-describe("restoring", () => {
-  it("restores stored meals instead of seeding", async () => {
-    const seeded = createSeedState(NOW);
-    saveMeals([seeded.meals[0]]);
-
-    const { result } = await reload();
-    expect(state(result).meals).toHaveLength(1);
-    expect(state(result).meals[0].id).toBe("m1");
-  });
-
-  it("does not re-seed when the user has deleted every meal", async () => {
-    // The bug this guards: treating an empty array as "no data" and cheerfully
-    // handing the seed back to someone who just cleared their log.
-    saveMeals([]);
-
-    const { result } = await reload();
-    expect(state(result).meals).toEqual([]);
-  });
-
-  it("keeps a logged meal across a reload", async () => {
-    const first = await renderStore();
-    act(() => first.result.current.setEntryText("150g grilled chicken breast and 1 cup rice"));
-    await act(async () => {
-      await first.result.current.submitMeal();
-    });
-    act(() => first.result.current.saveMeal());
-    expect(state(first.result).meals).toHaveLength(7);
-
-    const { result } = await reload();
-    expect(state(result).meals).toHaveLength(7);
-    expect(state(result).meals[0].originalInput).toBe(
-      "150g grilled chicken breast and 1 cup rice",
-    );
-    expect(state(result).meals[0].items.length).toBeGreaterThan(0);
-    expect(state(result).meals[0].totalCalories).toBeGreaterThan(0);
-  });
-
-  it("keeps an edit across a reload", async () => {
-    const first = await renderStore();
-    act(() => first.result.current.openMeal("m1"));
-    act(() => first.result.current.changeQty(0, "4"));
-    act(() => first.result.current.saveMeal());
-
-    const { result } = await reload();
-    expect(state(result).meals.find((m) => m.id === "m1")!.totalCalories).toBe(550);
-  });
-
-  it("keeps a deletion across a reload", async () => {
-    const first = await renderStore();
-    act(() => first.result.current.openMeal("m1"));
-    act(() => first.result.current.deleteMeal());
-
-    const { result } = await reload();
-    expect(state(result).meals).toHaveLength(5);
-    expect(state(result).meals.find((m) => m.id === "m1")).toBeUndefined();
-  });
-
-  it("does not persist a cancelled edit", async () => {
-    const first = await renderStore();
-    act(() => first.result.current.openMeal("m1"));
-    act(() => first.result.current.setItem(0, { calories: "999" }));
-    act(() => first.result.current.cancelMeal());
-    await settle();
-
-    const { result } = await reload();
-    expect(state(result).meals.find((m) => m.id === "m1")!.totalCalories).toBe(370);
-  });
-});
-
-describe("in-progress work", () => {
-  it("keeps an unsaved estimate across a reload (the /meals/new refresh case)", async () => {
+describe("in-progress work survives a reload", () => {
+  it("keeps an unsaved estimate (the /meals/new refresh case)", async () => {
     // Without this, refreshing the review screen throws away an AI estimate the
-    // user has not yet had a chance to save, and bounces them to the dashboard.
-    const first = await renderStore();
+    // user has not yet had the chance to save, and bounces them to the dashboard
+    // with nothing to show for it.
+    const first = await renderSeeded();
     act(() => first.result.current.setEntryText("150g grilled chicken breast and 1 cup rice"));
     await act(async () => {
       await first.result.current.submitMeal();
@@ -160,12 +88,12 @@ describe("in-progress work", () => {
     expect(draft.items.length).toBeGreaterThan(0);
   });
 
-  it("writes a new estimate to storage at once, without waiting for the debounce", async () => {
-    // The review screen is the most likely place to be reloaded (it is where the
-    // user sits and reads), and an estimate is a whole AI call. Waiting out a
-    // debounce here would leave a window in which a refresh loses it. Draft
-    // *edits* stay debounced; a draft appearing or disappearing does not.
-    const first = await renderStore();
+  it("writes a new estimate at once, without waiting out the debounce", async () => {
+    // The review screen is where the user sits and reads, so it is the most
+    // likely page to be reloaded — and the draft on it is a whole AI call. A
+    // window in which a refresh loses it is not worth the saved write. Draft
+    // *edits* stay debounced; a draft appearing or vanishing does not.
+    const first = await renderSeeded();
     act(() => first.result.current.setEntryText("150g grilled chicken breast and 1 cup rice"));
     await act(async () => {
       await first.result.current.submitMeal();
@@ -175,7 +103,7 @@ describe("in-progress work", () => {
   });
 
   it("clears the stored draft at once when it is cancelled", async () => {
-    const first = await renderStore();
+    const first = await renderSeeded();
     act(() => first.result.current.openMeal("m1"));
     act(() => first.result.current.cancelMeal());
 
@@ -183,7 +111,7 @@ describe("in-progress work", () => {
   });
 
   it("keeps a restored draft editable and saveable", async () => {
-    const first = await renderStore();
+    const first = await renderSeeded();
     act(() => first.result.current.setEntryText("150g grilled chicken breast and 1 cup rice"));
     await act(async () => {
       await first.result.current.submitMeal();
@@ -199,8 +127,8 @@ describe("in-progress work", () => {
     expect(state(result).draft).toBeNull();
   });
 
-  it("keeps half-typed entry text across a reload (PRD §17)", async () => {
-    const first = await renderStore();
+  it("keeps half-typed entry text (PRD §17)", async () => {
+    const first = await renderSeeded();
     act(() => {
       first.result.current.setEntryText("two eggs and a coff");
       first.result.current.setEntryMealType("breakfast");
@@ -212,8 +140,8 @@ describe("in-progress work", () => {
     expect(state(result).entryMealType).toBe("breakfast");
   });
 
-  it("keeps unanswered clarification questions across a reload", async () => {
-    const first = await renderStore();
+  it("keeps unanswered clarification questions", async () => {
+    const first = await renderSeeded();
     act(() => first.result.current.setEntryText("some chicken and rice"));
     await act(async () => {
       await first.result.current.submitMeal();
@@ -226,8 +154,8 @@ describe("in-progress work", () => {
     expect(state(result).clarifyRows![0].answer).toBe("palm-sized");
   });
 
-  it("keeps a recommendation across a reload", async () => {
-    const first = await renderStore();
+  it("keeps a recommendation, rather than paying for it twice", async () => {
+    const first = await renderSeeded();
     await act(async () => {
       await first.result.current.getReco();
     });
@@ -239,7 +167,7 @@ describe("in-progress work", () => {
   });
 
   it("clears the stored entry form once the meal is saved", async () => {
-    const first = await renderStore();
+    const first = await renderSeeded();
     act(() => first.result.current.setEntryText("150g grilled chicken breast and 1 cup rice"));
     await act(async () => {
       await first.result.current.submitMeal();
@@ -254,9 +182,9 @@ describe("in-progress work", () => {
   });
 
   it("never restores a busy flag or a stale error", async () => {
-    // A spinner or an error banner rebuilt from disk describes a request that
-    // is no longer in flight.
-    const first = await renderStore();
+    // A spinner or an error banner rebuilt from disk describes a request that is
+    // no longer in flight.
+    const first = await renderSeeded();
     act(() => first.result.current.setEntryText("2 eggs FAILTEST"));
     await act(async () => {
       await first.result.current.submitMeal();
@@ -271,9 +199,23 @@ describe("in-progress work", () => {
     expect(state(result).recoBusy).toBe(false);
   });
 
+  it("does not resurrect the session of a user who has cleared their storage", async () => {
+    const first = await renderSeeded();
+    act(() => first.result.current.setEntryText("two eggs"));
+    await settle();
+
+    window.localStorage.clear();
+
+    const { result } = await reload();
+    expect(state(result).entryText).toBe("");
+    expect(state(result).profile).toBeNull(); // a genuinely new user (PRD §16)
+  });
+});
+
+describe("write scheduling", () => {
   it("debounces the session write rather than hitting storage on every keystroke", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
-    const first = await renderStore();
+    const first = await renderSeeded();
     setItem.mockClear();
 
     act(() => {
@@ -281,18 +223,18 @@ describe("in-progress work", () => {
       first.result.current.setEntryText("tw");
       first.result.current.setEntryText("two");
     });
-    expect(setItem).not.toHaveBeenCalled();
+    expect(setItem.mock.calls.filter((c) => c[0] === SESSION_KEY)).toHaveLength(0);
 
     await settle();
-    const sessionWrites = setItem.mock.calls.filter((c) => c[0] === SESSION_KEY);
-    expect(sessionWrites).toHaveLength(1);
-    expect(JSON.parse(sessionWrites[0][1]).entryText).toBe("two");
+    const writes = setItem.mock.calls.filter((c) => c[0] === SESSION_KEY);
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0][1]).entryText).toBe("two");
   });
 
   it("flushes pending work when the tab is hidden", async () => {
-    // Mobile browsers kill backgrounded tabs without warning; a debounce timer
-    // that never fires would lose the last few keystrokes.
-    const first = await renderStore();
+    // Mobile browsers discard backgrounded tabs without warning; a debounce timer
+    // that never fires would take the last few keystrokes with it.
+    const first = await renderSeeded();
     act(() => first.result.current.setEntryText("two eggs"));
 
     act(() => {
@@ -302,45 +244,35 @@ describe("in-progress work", () => {
     const { result } = await reload();
     expect(state(result).entryText).toBe("two eggs");
   });
+
+  it("keeps the session out of the durable payload", async () => {
+    // The two keys are separate so that a corrupt half-typed sentence can never
+    // cost the user their meal history.
+    const first = await renderSeeded();
+    act(() => first.result.current.setEntryText("two eggs"));
+    await settle();
+
+    const durable = JSON.parse(window.localStorage.getItem("macroEstimate.v1")!);
+    expect(durable.entryText).toBeUndefined();
+    expect(durable.draft).toBeUndefined();
+  });
 });
 
 describe("corrupt or unwritable storage", () => {
-  it("boots from the seed when the stored meals are corrupt", async () => {
-    localStorage.setItem(MEALS_KEY, "{{{ not json");
-
-    const { result } = await renderStore();
-    expect(state(result).meals).toHaveLength(6);
-    expect(state(result).profile).not.toBeNull();
-  });
-
-  it("keeps the readable meals when one stored meal is malformed", async () => {
-    const seeded = createSeedState(NOW);
-    localStorage.setItem(
-      MEALS_KEY,
-      JSON.stringify({
-        version: 1,
-        meals: [seeded.meals[0], { id: "junk" }, seeded.meals[1]],
-      }),
-    );
-
-    const { result } = await renderStore();
-    expect(state(result).meals.map((m) => m.id)).toEqual(["m1", "m2"]);
-  });
-
-  it("starts with a clean entry form when the stored session is corrupt", async () => {
-    saveMeals(createSeedState(NOW).meals);
-    localStorage.setItem(SESSION_KEY, "{{{");
+  it("starts with a clean entry form when the stored session is corrupt, and keeps the meals", async () => {
+    seedStorage();
+    window.localStorage.setItem(SESSION_KEY, "{{{");
 
     const { result } = await renderStore();
     expect(state(result).draft).toBeNull();
     expect(state(result).entryText).toBe("");
-    expect(state(result).meals).toHaveLength(6); // the meals are unharmed
+    expect(state(result).meals).toHaveLength(6); // the durable key is unharmed
   });
 
   it("surfaces an error but keeps working in memory when a write fails", async () => {
     // Private-mode Safari and a full quota both throw on setItem. Losing
-    // persistence must not lose the meal the user just logged.
-    const { result } = await renderStore();
+    // persistence must not lose the meal the user just logged (PRD §17).
+    const { result } = await renderSeeded();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("QuotaExceededError");
     });
@@ -353,7 +285,7 @@ describe("corrupt or unwritable storage", () => {
   });
 
   it("lets the user dismiss the storage error", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("QuotaExceededError");
     });
@@ -363,28 +295,5 @@ describe("corrupt or unwritable storage", () => {
 
     act(() => result.current.dismissStorageError());
     expect(state(result).storageError).toBe("");
-  });
-});
-
-describe("server rendering", () => {
-  it("still renders empty on the server even with data in storage", async () => {
-    // Storage must be read after mount, never during render — otherwise the
-    // server (which has no localStorage) and the client disagree and hydration
-    // fails. This is the same contract as the seed.
-    saveMeals(createSeedState(NOW).meals);
-
-    function Probe() {
-      const { state } = useMacroStore();
-      return <span>{state === null ? "no-state" : `loaded:${state.meals.length}`}</span>;
-    }
-
-    const html = renderToStaticMarkup(
-      <MacroStoreProvider>
-        <Probe />
-      </MacroStoreProvider>,
-    );
-
-    expect(html).toContain("no-state");
-    expect(html).not.toContain("loaded");
   });
 });

@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { MacroStoreProvider, useMacroStore } from "./store";
 import type { MacroStoreValue } from "./store";
+import { createSeedState } from "./seed";
+import { loadState, saveState, STORAGE_KEY } from "./storage";
 
 const push = vi.fn();
 
@@ -16,37 +18,55 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   <MacroStoreProvider>{children}</MacroStoreProvider>
 );
 
-/** Render the store and wait for the client-side seed to land. */
+/**
+ * Put the seed fixture into localStorage, standing in for a returning user who
+ * already has a profile and a history. The store itself no longer fabricates a
+ * person — a genuinely new user starts empty (see `describe("a new user")`).
+ */
+function seedStorage() {
+  const { profile, targets, meals } = createSeedState(new Date());
+  saveState({ profile, targets, meals, unit: profile.measurementSystem });
+}
+
+/** Render the store over whatever is currently in storage, and wait for it to hydrate. */
 async function renderStore() {
   const view = renderHook(() => useMacroStore(), { wrapper });
   await waitFor(() => expect(view.result.current.state).not.toBeNull());
   return view;
 }
 
+/** Render a returning user: storage already holds the seeded profile and meals. */
+async function renderSeeded() {
+  seedStorage();
+  return renderStore();
+}
+
 const state = (r: { current: MacroStoreValue }) => r.current.state!;
 
 beforeEach(() => {
   push.mockClear();
-  // The store persists to localStorage, so each test needs a clean one —
-  // otherwise the previous test's meals restore instead of the seed.
-  localStorage.clear();
+  window.localStorage.clear();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(new Date(2026, 6, 13, 14, 30)); // Mon 13 Jul 2026, 2:30pm local
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  // A test that stubs localStorage must not leak a broken one into the next test.
+  vi.restoreAllMocks();
 });
 
 describe("initialisation", () => {
-  it("renders no seeded state on the server, so hydration cannot mismatch on 'today'", () => {
-    // The seed reads the clock. If it ran during render, a server in UTC and a
-    // browser in another zone could disagree about which meals are "today" and
-    // React would blow up on hydration. Effects don't run server-side, so a
-    // server render must come back empty.
+  it("renders no stored state on the server, so hydration cannot mismatch on 'today'", () => {
+    // Hydration reads localStorage and the clock, neither of which exists on the
+    // server. If either ran during render, a server in UTC and a browser in
+    // another zone could disagree about which meals are "today" and React would
+    // blow up. Effects don't run server-side, so a server render must come back empty.
+    seedStorage();
+
     function Probe() {
       const { state } = useMacroStore();
-      return <span>{state === null ? "no-state" : `seeded:${state.meals.length}`}</span>;
+      return <span>{state === null ? "no-state" : `hydrated:${state.meals.length}`}</span>;
     }
 
     const html = renderToStaticMarkup(
@@ -56,11 +76,11 @@ describe("initialisation", () => {
     );
 
     expect(html).toContain("no-state");
-    expect(html).not.toContain("seeded");
+    expect(html).not.toContain("hydrated");
   });
 
-  it("seeds profile, targets and meals on the client", async () => {
-    const { result } = await renderStore();
+  it("hydrates the profile, targets and meals from storage", async () => {
+    const { result } = await renderSeeded();
     expect(state(result).profile?.id).toBe("u1");
     expect(state(result).targets).toEqual({
       calories: 2960,
@@ -71,26 +91,198 @@ describe("initialisation", () => {
     expect(state(result).meals).toHaveLength(6);
   });
 
-  it("takes the unit system from the seeded profile", async () => {
-    const { result } = await renderStore();
+  it("takes the unit system from the stored profile", async () => {
+    const { result } = await renderSeeded();
     expect(state(result).unit).toBe("imperial");
   });
 
-  it("seeds the profile form draft from the saved profile", async () => {
-    const { result } = await renderStore();
+  it("fills the profile form draft from the stored profile", async () => {
+    const { result } = await renderSeeded();
     expect(state(result).pd).toMatchObject({ age: 34, sex: "male", weight: 176, heightFt: 5, heightIn: 10 });
     expect(state(result).profileSaved).toBe(true);
   });
 
   it("defaults the entry time to now", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     expect(state(result).entryWhen).toBe("2026-07-13T14:30");
+  });
+});
+
+describe("a new user", () => {
+  it("starts with no profile, no meals and no targets — never a fabricated person", async () => {
+    const { result } = await renderStore();
+
+    expect(state(result).profile).toBeNull();
+    expect(state(result).meals).toEqual([]);
+    expect(state(result).targets).toEqual({
+      calories: 0,
+      proteinGrams: 0,
+      carbohydrateGrams: 0,
+      fatGrams: 0,
+    });
+    expect(state(result).profileSaved).toBe(false);
+  });
+
+  it("starts with an empty profile form", async () => {
+    const { result } = await renderStore();
+    expect(state(result).pd).toMatchObject({ age: "", weight: "", heightCm: "", heightFt: "" });
+  });
+
+  it("starts empty rather than crashing when the saved payload is corrupt", async () => {
+    window.localStorage.setItem(STORAGE_KEY, "{ not json");
+
+    const { result } = await renderStore();
+    expect(state(result).profile).toBeNull();
+    expect(state(result).meals).toEqual([]);
+  });
+
+  it("creates a profile, computes targets from it, and persists both", async () => {
+    const { result } = await renderStore();
+
+    // Unit first: switching it converts whatever is already in the form.
+    act(() => result.current.setUnit("metric"));
+    act(() =>
+      result.current.setProfileDraft({
+        age: "34",
+        sex: "male",
+        weight: "80",
+        heightCm: "178",
+        activityLevel: "moderately_active",
+        fitnessGoal: "gain_muscle_gradually",
+      }),
+    );
+    act(() => result.current.saveProfile());
+
+    expect(state(result).profile).not.toBeNull();
+    expect(state(result).targets.calories).toBe(2960);
+    expect(push).toHaveBeenCalledWith("/");
+
+    const stored = loadState()!;
+    expect(stored.profile).toMatchObject({ age: 34, weightKg: 80, heightCm: 178 });
+    expect(stored.targets.calories).toBe(2960);
+  });
+});
+
+describe("persistence", () => {
+  it("survives a remount: a second store reads back what the first one saved", async () => {
+    const first = await renderStore();
+    act(() => first.result.current.setUnit("metric"));
+    act(() =>
+      first.result.current.setProfileDraft({
+        age: "40",
+        sex: "female",
+        weight: "65",
+        heightCm: "165",
+        fitnessGoal: "lose_weight_gradually",
+      }),
+    );
+    act(() => first.result.current.saveProfile());
+
+    const targets = state(first.result).targets;
+    first.unmount();
+
+    // A refresh: a brand-new store over the same storage.
+    const second = await renderStore();
+
+    expect(state(second.result).profile).toMatchObject({
+      age: 40,
+      sexForCalculation: "female",
+      weightKg: 65,
+      heightCm: 165,
+      fitnessGoal: "lose_weight_gradually",
+    });
+    expect(state(second.result).targets).toEqual(targets);
+    expect(state(second.result).unit).toBe("metric");
+    expect(state(second.result).profileSaved).toBe(true);
+    expect(state(second.result).pd).toMatchObject({ age: 40, weight: 65, heightCm: 165 });
+  });
+
+  it("persists a newly logged meal, totals and all", async () => {
+    const { result } = await renderSeeded();
+    act(() => result.current.setEntryText("150g grilled chicken breast and 1 cup rice"));
+    await act(async () => {
+      await result.current.submitMeal();
+    });
+    act(() => result.current.saveMeal());
+
+    const stored = loadState()!;
+    expect(stored.meals).toHaveLength(7);
+    expect(stored.meals[0].originalInput).toBe("150g grilled chicken breast and 1 cup rice");
+    expect(stored.meals[0].totalCalories).toBe(state(result).meals[0].totalCalories);
+  });
+
+  it("persists an edit to a saved meal", async () => {
+    const { result } = await renderSeeded();
+    act(() => result.current.openMeal("m1"));
+    act(() => result.current.changeQty(0, "4"));
+    act(() => result.current.saveMeal());
+
+    expect(loadState()!.meals.find((m) => m.id === "m1")!.totalCalories).toBe(550);
+  });
+
+  it("persists a deletion", async () => {
+    const { result } = await renderSeeded();
+    act(() => result.current.openMeal("m1"));
+    act(() => result.current.deleteMeal());
+
+    const stored = loadState()!;
+    expect(stored.meals).toHaveLength(5);
+    expect(stored.meals.find((m) => m.id === "m1")).toBeUndefined();
+  });
+
+  it("persists the unit system on its own, before any profile is saved", async () => {
+    const { result } = await renderStore();
+    act(() => result.current.setUnit("metric"));
+
+    expect(loadState()!.unit).toBe("metric");
+  });
+
+  it("does not persist transient UI state — only the profile, targets, meals and unit", async () => {
+    const { result } = await renderSeeded();
+    act(() => result.current.setEntryText("two eggs on toast"));
+    await act(async () => {
+      await result.current.getReco();
+    });
+    act(() => result.current.openMeal("m1"));
+
+    const raw = window.localStorage.getItem(STORAGE_KEY)!;
+    expect(raw).not.toContain("two eggs on toast");
+    expect(Object.keys(JSON.parse(raw)).sort()).toEqual([
+      "meals",
+      "profile",
+      "targets",
+      "unit",
+      "updatedAt",
+      "version",
+    ]);
+  });
+
+  it("keeps working when the browser refuses to store anything", async () => {
+    // Safari private mode, or a full quota. The app must degrade to
+    // in-memory-only rather than throwing in the middle of a save.
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("QuotaExceededError");
+      });
+
+    const { result } = await renderStore();
+    act(() => result.current.setUnit("metric"));
+    act(() =>
+      result.current.setProfileDraft({ age: "34", sex: "male", weight: "80", heightCm: "178" }),
+    );
+
+    expect(() => act(() => result.current.saveProfile())).not.toThrow();
+    expect(state(result).profile).not.toBeNull();
+    expect(state(result).targets.calories).toBeGreaterThan(0);
+
+    setItem.mockRestore();
   });
 });
 
 describe("meal entry", () => {
   it("refuses an empty description without clearing anything", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     await act(async () => {
       await result.current.submitMeal();
     });
@@ -99,7 +291,7 @@ describe("meal entry", () => {
   });
 
   it("shows clarification questions for a vague description and stays on the dashboard", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setEntryText("some chicken and rice"));
     await act(async () => {
       await result.current.submitMeal();
@@ -113,7 +305,7 @@ describe("meal entry", () => {
   });
 
   it("goes straight to the estimate when the description is already specific", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setEntryText("150g grilled chicken breast and 1 cup of white rice"));
     await act(async () => {
       await result.current.submitMeal();
@@ -125,7 +317,7 @@ describe("meal entry", () => {
   });
 
   it("never asks for clarification twice (PRD §9)", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setEntryText("some chicken"));
     await act(async () => {
       await result.current.submitMeal();
@@ -142,7 +334,7 @@ describe("meal entry", () => {
   });
 
   it("skipping clarification still produces an estimate", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setEntryText("some chicken"));
     await act(async () => {
       await result.current.submitMeal();
@@ -156,7 +348,7 @@ describe("meal entry", () => {
   });
 
   it("records clarification answers as they are typed", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setEntryText("some chicken"));
     await act(async () => {
       await result.current.submitMeal();
@@ -166,7 +358,7 @@ describe("meal entry", () => {
   });
 
   it("builds a draft with a null id, the original text and the chosen time", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => {
       result.current.setEntryText("150g grilled chicken breast and 1 cup rice");
       result.current.setEntryWhen("2026-07-13T09:30");
@@ -182,7 +374,7 @@ describe("meal entry", () => {
   });
 
   it("lets an explicit meal-type selection beat the inferred one", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => {
       result.current.setEntryText("150g grilled chicken breast and 1 cup rice");
       result.current.setEntryMealType("dinner");
@@ -194,7 +386,7 @@ describe("meal entry", () => {
   });
 
   it("preserves the entry text on error so the user can retry (PRD §17)", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setEntryText("2 eggs FAILTEST"));
     await act(async () => {
       await result.current.submitMeal();
@@ -209,7 +401,7 @@ describe("meal entry", () => {
 
 describe("meal review, save and delete", () => {
   it("opens a saved meal into the draft", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.openMeal("m1"));
 
     const d = state(result).draft!;
@@ -219,7 +411,7 @@ describe("meal review, save and delete", () => {
   });
 
   it("does not mutate the saved meal when the draft is edited", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.openMeal("m1"));
     act(() => result.current.setItem(0, { calories: "999" }));
 
@@ -229,7 +421,7 @@ describe("meal review, save and delete", () => {
   });
 
   it("rescales an item's macros when its quantity changes", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.openMeal("m1"));
     act(() => result.current.changeQty(0, "4")); // 2 eggs -> 4
 
@@ -240,7 +432,7 @@ describe("meal review, save and delete", () => {
   });
 
   it("adds and removes items", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.openMeal("m1"));
 
     act(() => result.current.addItem());
@@ -257,7 +449,7 @@ describe("meal review, save and delete", () => {
   });
 
   it("saves an edited meal, recomputing totals and returning to the dashboard", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.openMeal("m1"));
     act(() => result.current.changeQty(0, "4")); // 180 -> 360 kcal
     act(() => result.current.saveMeal());
@@ -273,7 +465,7 @@ describe("meal review, save and delete", () => {
   });
 
   it("prepends a newly estimated meal and clears the entry form", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setEntryText("150g grilled chicken breast and 1 cup rice"));
     await act(async () => {
       await result.current.submitMeal();
@@ -291,7 +483,7 @@ describe("meal review, save and delete", () => {
   });
 
   it("cancelling discards the draft without touching the meals", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.openMeal("m1"));
     act(() => result.current.setItem(0, { calories: "999" }));
     act(() => result.current.cancelMeal());
@@ -302,7 +494,7 @@ describe("meal review, save and delete", () => {
   });
 
   it("deletes a saved meal", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.openMeal("m1"));
     act(() => result.current.deleteMeal());
 
@@ -313,7 +505,7 @@ describe("meal review, save and delete", () => {
   });
 
   it("will not delete an unsaved draft", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setEntryText("150g grilled chicken breast and 1 cup rice"));
     await act(async () => {
       await result.current.submitMeal();
@@ -326,7 +518,7 @@ describe("meal review, save and delete", () => {
 
 describe("profile", () => {
   it("converts entered values when the unit system is switched, rather than clearing them", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     expect(state(result).pd).toMatchObject({ weight: 176, heightFt: 5, heightIn: 10 });
 
     act(() => result.current.setUnit("metric"));
@@ -337,7 +529,7 @@ describe("profile", () => {
   });
 
   it("interprets a free-text goal into a structured one", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setProfileDraft({ goalText: "I want to lose about ten pounds" }));
     await act(async () => {
       await result.current.interpretGoalFromText();
@@ -349,7 +541,7 @@ describe("profile", () => {
   });
 
   it("refuses to interpret an empty goal", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     await act(async () => {
       await result.current.interpretGoalFromText();
     });
@@ -357,7 +549,7 @@ describe("profile", () => {
   });
 
   it("saves the profile, recomputes targets and returns to the dashboard", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() =>
       result.current.setProfileDraft({
         fitnessGoal: "lose_weight_gradually",
@@ -374,7 +566,7 @@ describe("profile", () => {
   });
 
   it("keeps the profile's original id and createdAt when re-saving", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     const createdAt = state(result).profile!.createdAt;
     act(() => result.current.saveProfile());
 
@@ -383,9 +575,87 @@ describe("profile", () => {
   });
 });
 
+describe("profile validation", () => {
+  it("refuses to save an empty form, and reports every missing field", async () => {
+    const { result } = await renderStore();
+    act(() => result.current.saveProfile());
+
+    expect(state(result).profileErrors).toEqual({
+      age: "Enter your age.",
+      weight: "Enter your weight.",
+      height: "Enter your height.",
+    });
+    expect(state(result).profile).toBeNull();
+    expect(state(result).targets.calories).toBe(0);
+    expect(push).not.toHaveBeenCalled();
+    expect(loadState()?.profile ?? null).toBeNull();
+  });
+
+  it("refuses to save an implausible weight rather than clamping it into a target", async () => {
+    const { result } = await renderStore();
+    act(() => result.current.setUnit("metric"));
+    act(() =>
+      result.current.setProfileDraft({ age: "34", sex: "male", weight: "2", heightCm: "178" }),
+    );
+    act(() => result.current.saveProfile());
+
+    expect(state(result).profileErrors.weight).toBeTruthy();
+    expect(state(result).profile).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("clears a field's error as soon as it is corrected", async () => {
+    const { result } = await renderStore();
+    act(() => result.current.setUnit("metric"));
+    act(() => result.current.setProfileDraft({ sex: "male", weight: "80", heightCm: "178" }));
+    act(() => result.current.saveProfile());
+    expect(state(result).profileErrors.age).toBe("Enter your age.");
+
+    act(() => result.current.setProfileDraft({ age: "34" }));
+
+    expect(state(result).profileErrors).toEqual({});
+    expect(state(result).profile).toBeNull(); // corrected, but not saved until they ask
+  });
+
+  it("does not nag with errors before the first save attempt", async () => {
+    const { result } = await renderStore();
+    act(() => result.current.setProfileDraft({ age: "3" }));
+
+    expect(state(result).profileErrors).toEqual({});
+  });
+
+  it("drops the errors once the profile saves", async () => {
+    const { result } = await renderStore();
+    act(() => result.current.saveProfile());
+    expect(state(result).profileErrors.age).toBeTruthy();
+
+    act(() => result.current.setUnit("metric"));
+    act(() =>
+      result.current.setProfileDraft({ age: "34", sex: "male", weight: "80", heightCm: "178" }),
+    );
+    act(() => result.current.saveProfile());
+
+    expect(state(result).profileErrors).toEqual({});
+    expect(state(result).profile).not.toBeNull();
+    expect(push).toHaveBeenCalledWith("/");
+  });
+
+  it("re-validates against the new unit system when the toggle is switched", async () => {
+    const { result } = await renderStore();
+    // The bounds are the same person either way, but the message has to be in the
+    // units the user is actually looking at.
+    act(() => result.current.setProfileDraft({ age: "34", weight: "800", heightFt: "5", heightIn: "10" }));
+    act(() => result.current.saveProfile());
+    expect(state(result).profileErrors.weight).toBe("Weight must be between 55 and 770 lb.");
+
+    act(() => result.current.setUnit("metric"));
+    expect(state(result).profileErrors.weight).toBe("Weight must be between 25 and 350 kg.");
+  });
+});
+
 describe("recommendations", () => {
   it("generates a recommendation from the remaining macros", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     await act(async () => {
       await result.current.getReco();
     });
@@ -399,7 +669,7 @@ describe("recommendations", () => {
   });
 
   it("refines into a visibly different recommendation and counts the refinement", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     await act(async () => {
       await result.current.getReco();
     });
@@ -416,7 +686,7 @@ describe("recommendations", () => {
   });
 
   it("ignores a refine with no feedback typed", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     await act(async () => {
       await result.current.getReco();
     });
@@ -430,7 +700,7 @@ describe("recommendations", () => {
   });
 
   it("dismisses a recommendation", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     await act(async () => {
       await result.current.getReco();
     });
@@ -441,7 +711,7 @@ describe("recommendations", () => {
   });
 
   it("'I ate this' pre-fills the entry box and logs nothing (PRD §14)", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     await act(async () => {
       await result.current.getReco();
     });
@@ -457,7 +727,7 @@ describe("recommendations", () => {
   });
 
   it("surfaces a recommendation error without wedging the busy flag", async () => {
-    const { result } = await renderStore();
+    const { result } = await renderSeeded();
     act(() => result.current.setRecoFeedback("FAILTEST"));
     await act(async () => {
       await result.current.refineReco();

@@ -247,20 +247,90 @@ export function convertDraftUnits(
   };
 }
 
+// ---------------------------------------------------------------------------
+// Profile validation
+// ---------------------------------------------------------------------------
+
+// Mifflin–St Jeor is happy to take a 0 kg 0 cm person and hand back a negative
+// BMR, which the safety clamps then dress up as a respectable-looking 1200 kcal
+// target. Nothing downstream can tell that apart from a real answer, so the
+// inputs have to be guarded here, before the formula ever sees them.
+
+const AGE_MIN = 13;
+const AGE_MAX = 100;
+const WEIGHT_KG_MIN = 25;
+const WEIGHT_KG_MAX = 350;
+const HEIGHT_CM_MIN = 100;
+const HEIGHT_CM_MAX = 250;
+
+/** One message per field the calorie formula reads. An empty object means valid. */
+export interface ProfileErrors {
+  age?: string;
+  weight?: string;
+  height?: string;
+}
+
+const blank = (v: NumericInput | undefined): boolean => String(v ?? "").trim() === "";
+
+/** Is a form field empty across both height inputs? Imperial spreads height over two. */
+const heightBlank = (pd: ProfileDraft, unit: MeasurementSystem): boolean =>
+  unit === "imperial" ? blank(pd.heightFt) && blank(pd.heightIn) : blank(pd.heightCm);
+
+const inRange = (v: number, min: number, max: number): boolean => v >= min && v <= max;
+
 /**
- * Targets preview on the profile screen recomputes from the *unsaved* form, so
- * blank fields need neutral stand-ins rather than producing a nonsense zero BMR.
+ * Check the profile form against the bounds the target math needs. Every bad
+ * field is reported at once, so the user fixes the form in one pass rather than
+ * discovering the problems one at a time.
+ */
+export function validateProfileDraft(
+  pd: ProfileDraft,
+  unit: MeasurementSystem,
+): ProfileErrors {
+  const errors: ProfileErrors = {};
+  const { weightKg, heightCm } = draftToMetric(pd, unit);
+  const imperial = unit === "imperial";
+
+  if (blank(pd.age)) errors.age = "Enter your age.";
+  else if (!inRange(num(pd.age), AGE_MIN, AGE_MAX))
+    errors.age = `Age must be between ${AGE_MIN} and ${AGE_MAX}.`;
+
+  if (blank(pd.weight)) errors.weight = "Enter your weight.";
+  else if (!inRange(weightKg, WEIGHT_KG_MIN, WEIGHT_KG_MAX))
+    errors.weight = imperial
+      ? "Weight must be between 55 and 770 lb."
+      : `Weight must be between ${WEIGHT_KG_MIN} and ${WEIGHT_KG_MAX} kg.`;
+
+  if (heightBlank(pd, unit)) errors.height = "Enter your height.";
+  else if (!inRange(heightCm, HEIGHT_CM_MIN, HEIGHT_CM_MAX))
+    errors.height = imperial
+      ? "Height must be between 3 ft 3 in and 8 ft 2 in."
+      : `Height must be between ${HEIGHT_CM_MIN} and ${HEIGHT_CM_MAX} cm.`;
+
+  return errors;
+}
+
+export const hasProfileErrors = (errors: ProfileErrors): boolean =>
+  Object.keys(errors).length > 0;
+
+/**
+ * The targets preview on the profile screen tracks the *unsaved* form, so it
+ * recomputes on every keystroke. It returns null until the form holds a usable
+ * person — a half-filled form has no honest target to show, and inventing
+ * stand-in values would put a stranger's numbers on the card.
  */
 export function livePreviewProfile(
   pd: ProfileDraft,
   unit: MeasurementSystem,
-): TargetInputs {
+): TargetInputs | null {
+  if (hasProfileErrors(validateProfileDraft(pd, unit))) return null;
+
   const m = draftToMetric(pd, unit);
   return {
-    age: num(pd.age) || 30,
+    age: num(pd.age),
     sexForCalculation: pd.sex,
-    weightKg: m.weightKg || 70,
-    heightCm: m.heightCm || 170,
+    weightKg: m.weightKg,
+    heightCm: m.heightCm,
     activityLevel: pd.activityLevel,
     fitnessGoal: pd.fitnessGoal,
   };

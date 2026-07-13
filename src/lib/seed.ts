@@ -1,8 +1,14 @@
-// Dummy data, ported verbatim from the design prototype (lines 542-583).
-// Screenshots and tests depend on these exact values.
+// A test fixture, not app data.
 //
-// Unlike the prototype, ids here are stable (`m1`, `h1`, ...) rather than
-// random, so `/meals/m1` resolves to the same meal on every reload.
+// The app no longer starts from this — a user with nothing in localStorage is a
+// new user, and sees the "set up your profile" empty state (PRD §16). What lives
+// here is the returning user the tests need: a profile and a few days of meals,
+// planted in storage before the store hydrates (see store.test.tsx and e2e/seed.ts).
+//
+// The values are ported verbatim from the design prototype (lines 542-583) and
+// the expectations are pinned to them, so don't retune them casually. Unlike the
+// prototype, ids are stable (`m1`, `h1`, ...) rather than random, so `/meals/m1`
+// resolves to the same meal on every reload.
 
 import { computeTargets, sumItems } from "./nutrition";
 import type { FoodItem, Meal, NutritionTargets, UserProfile } from "./types";
