@@ -175,7 +175,6 @@ const EMPTY_DRAFT: ProfileDraft = {
   heightIn: "",
   activityLevel: "lightly_active",
   fitnessGoal: "maintain_weight",
-  goalText: "",
   diet: "",
 };
 
@@ -191,7 +190,6 @@ export function profileToDraft(
     sex: p.sexForCalculation,
     activityLevel: p.activityLevel,
     fitnessGoal: p.fitnessGoal,
-    goalText: "",
     diet: (p.dietaryPreferences ?? []).join(", "),
   };
 

@@ -123,13 +123,6 @@ export async function stubAi(page: Page): Promise<void> {
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(data) });
 
     switch (task) {
-      case "goal": {
-        const t = String(body.text ?? "").toLowerCase();
-        if (/\b(muscle|gain|bulk|strong|size)\b/.test(t)) return json({ goal: "gain_muscle_gradually" });
-        if (/\b(lose|lighter|slim|leaner|drop|cut)\b/.test(t)) return json({ goal: "lose_weight_gradually" });
-        if (/\b(cardio|fitness|endurance|stamina|run)\b/.test(t)) return json({ goal: "improve_general_fitness" });
-        return json({ goal: "maintain_weight" });
-      }
 
       case "clarify": {
         // Vague when the description carries no hard quantity, or hedges the one

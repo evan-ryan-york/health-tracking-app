@@ -7,7 +7,6 @@
 // Tests mock `./ai` with this module; nothing in the app imports it.
 
 import type {
-  FitnessGoal,
   FoodItem,
   MacroTotals,
   MealRecommendation,
@@ -27,19 +26,6 @@ const newId = (prefix: string): string =>
 // ---------------------------------------------------------------------------
 // 1. Interpret goal
 // ---------------------------------------------------------------------------
-
-export async function interpretGoal(text: string): Promise<FitnessGoal> {
-  if (text.includes(FAIL_TOKEN)) throw new Error(AI_ERRORS.unreadable);
-
-  const t = text.toLowerCase();
-
-  if (/\b(lose|lighter|slim|leaner|drop|cut)\b/.test(t)) return "lose_weight_gradually";
-  if (/\b(muscle|gain|bulk|strong|stronger|size)\b/.test(t)) return "gain_muscle_gradually";
-  if (/\b(cardio|fitness|endurance|stamina|fitter|run|running)\b/.test(t)) {
-    return "improve_general_fitness";
-  }
-  return "maintain_weight";
-}
 
 // ---------------------------------------------------------------------------
 // 2. Clarification check

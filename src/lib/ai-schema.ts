@@ -11,7 +11,7 @@
 // This module is imported by both the route handlers and the browser, so it
 // must stay free of server-only imports.
 
-import type { Confidence, FitnessGoal, MealType } from "./types";
+import type { Confidence, MealType } from "./types";
 
 /** User-facing error copy. Ported from the prototype, which already had good strings. */
 export const AI_ERRORS = {
@@ -19,15 +19,7 @@ export const AI_ERRORS = {
   badFormat: "The AI returned an unexpected format. Please retry.",
   incomplete: "The estimate came back incomplete. Please retry.",
   emptyMeal: "Describe what you ate first.",
-  emptyGoal: "Type a goal first, or pick one below.",
 } as const;
-
-const GOALS: FitnessGoal[] = [
-  "maintain_weight",
-  "lose_weight_gradually",
-  "gain_muscle_gradually",
-  "improve_general_fitness",
-];
 
 const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack", "unspecified"];
 
@@ -39,10 +31,6 @@ export const MAX_CLARIFY_QUESTIONS = 3;
 // ---------------------------------------------------------------------------
 // Payloads exchanged over the wire
 // ---------------------------------------------------------------------------
-
-export interface GoalResult {
-  goal: FitnessGoal;
-}
 
 export interface ClarifyResult {
   needsClarification: boolean;
@@ -89,13 +77,6 @@ export interface RecommendResult {
 // Structured outputs require `additionalProperties: false` on every object, and
 // do not support numeric or length constraints — those are enforced in the
 // validators below instead.
-
-export const GOAL_SCHEMA = {
-  type: "object",
-  properties: { goal: { type: "string", enum: GOALS } },
-  required: ["goal"],
-  additionalProperties: false,
-} as const;
 
 export const CLARIFY_SCHEMA = {
   type: "object",
@@ -208,13 +189,6 @@ function stringList(v: unknown): string[] {
   return v
     .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
     .map((x) => x.trim());
-}
-
-export function validateGoal(data: unknown): GoalResult {
-  if (!isRecord(data)) bad();
-  const { goal } = data;
-  if (!GOALS.includes(goal as FitnessGoal)) bad();
-  return { goal: goal as FitnessGoal };
 }
 
 export function validateClarify(data: unknown): ClarifyResult {

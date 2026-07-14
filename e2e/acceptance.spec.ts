@@ -197,13 +197,16 @@ test("1, 2 — profile edits recompute targets, and units convert rather than cl
   await page.getByRole("radio", { name: "Lose weight gradually" }).click();
   await expect(targets).toContainText("2260"); // recomputed for the new goal
 
-  // Free-text goal interpretation (PRD §5), correctable by the user.
-  await page.getByLabel("Describe it in your own words").fill("I want to bulk up");
-  await page.getByRole("button", { name: "Interpret" }).click();
+  // The goal is a plain four-way choice — no free-text box, no model call.
+  await expect(page.getByRole("textbox", { name: /own words|goal/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Interpret" })).toHaveCount(0);
+
+  await page.getByRole("radio", { name: "Gain muscle gradually" }).click();
   await expect(page.getByRole("radio", { name: "Gain muscle gradually" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
+  await expect(targets).toContainText("2960"); // back to the gain-muscle targets
 
   // Saving recomputes the dashboard's targets.
   await page.getByRole("button", { name: "Save profile" }).click();

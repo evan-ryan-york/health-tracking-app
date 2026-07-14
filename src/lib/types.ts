@@ -148,7 +148,6 @@ export interface ProfileDraft {
   heightIn: NumericInput;
   activityLevel: ActivityLevel;
   fitnessGoal: FitnessGoal;
-  goalText: string;
   diet: string;
 }
 

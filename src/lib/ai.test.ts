@@ -10,7 +10,6 @@ import {
   AI_ERRORS,
   checkClarification,
   estimateMeal,
-  interpretGoal,
   recommendMeal,
 } from "./ai";
 
@@ -70,23 +69,6 @@ const VALID_RECO = {
   },
   rationale: "You have 1200 kcal and 80 g protein left today.",
 };
-
-describe("interpretGoal", () => {
-  it("posts the text to the goal route and returns the structured goal", async () => {
-    ok({ goal: "lose_weight_gradually" });
-
-    await expect(interpretGoal("I want to feel lighter")).resolves.toBe(
-      "lose_weight_gradually",
-    );
-    expect(sentUrl()).toBe("/api/ai/goal");
-    expect(sentBody()).toEqual({ text: "I want to feel lighter" });
-  });
-
-  it("rejects a goal outside the four supported ones", async () => {
-    ok({ goal: "become_a_wizard" });
-    await expect(interpretGoal("magic")).rejects.toThrow(AI_ERRORS.badFormat);
-  });
-});
 
 describe("checkClarification", () => {
   it("returns the questions the route asked for", async () => {

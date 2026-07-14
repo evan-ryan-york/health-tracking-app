@@ -14,16 +14,13 @@ import {
   AI_ERRORS,
   CLARIFY_SCHEMA,
   ESTIMATE_SCHEMA,
-  GOAL_SCHEMA,
   MAX_CLARIFY_QUESTIONS,
   RECOMMEND_SCHEMA,
   validateClarify,
   validateEstimate,
-  validateGoal,
   validateRecommend,
   type ClarifyResult,
   type EstimateResult,
-  type GoalResult,
   type RecommendResult,
 } from "./ai-schema";
 import type { MacroTotals, MealRecommendation, MealType, TimeOfDay } from "./types";
@@ -96,23 +93,7 @@ const SAFETY = [
 ].join(" ");
 
 // ---------------------------------------------------------------------------
-// 1. Interpret goal (PRD §5)
-// ---------------------------------------------------------------------------
-
-export async function interpretGoal(text: string): Promise<GoalResult> {
-  const data = await askForJson({
-    system: `${SAFETY} Map the user's description of their fitness goal to exactly one of the four supported structured goals. If the description is ambiguous or does not describe a goal, choose maintain_weight.`,
-    prompt: `The user described their fitness goal as:\n\n${text}`,
-    schema: GOAL_SCHEMA,
-    effort: EFFORT_FAST,
-    maxTokens: 256,
-  });
-
-  return validateGoal(data);
-}
-
-// ---------------------------------------------------------------------------
-// 2. Clarification check (PRD §9)
+// 1. Clarification check (PRD §9)
 // ---------------------------------------------------------------------------
 
 export async function checkClarification(mealText: string): Promise<ClarifyResult> {
@@ -136,7 +117,7 @@ export async function checkClarification(mealText: string): Promise<ClarifyResul
 }
 
 // ---------------------------------------------------------------------------
-// 3. Estimate meal (PRD §8)
+// 2. Estimate meal (PRD §8)
 // ---------------------------------------------------------------------------
 
 export async function estimateMeal(input: {
@@ -189,7 +170,7 @@ export async function estimateMeal(input: {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Recommend / refine meal (PRD §13, §14)
+// 3. Recommend / refine meal (PRD §13, §14)
 // ---------------------------------------------------------------------------
 
 export async function recommendMeal(input: {
