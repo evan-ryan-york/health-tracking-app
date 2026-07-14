@@ -2,10 +2,10 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-The four AI features — goal interpretation, the clarification round, meal
-estimation and meal recommendations — call Claude from the server, so you need an
-Anthropic API key in `.env.local` at the repo root (not in `src/`, which Next.js
-does not read env files from):
+The three AI features — the clarification round, meal estimation and meal
+recommendations — call Claude from the server, so you need an Anthropic API key
+in `.env.local` at the repo root (not in `src/`, which Next.js does not read env
+files from):
 
 ```bash
 ANTHROPIC_API_KEY=sk-ant-...
