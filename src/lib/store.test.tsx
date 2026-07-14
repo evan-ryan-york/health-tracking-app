@@ -534,26 +534,6 @@ describe("profile", () => {
     expect(state(result).pd).toMatchObject({ weight: 176, heightFt: 5, heightIn: 10 });
   });
 
-  it("interprets a free-text goal into a structured one", async () => {
-    const { result } = await renderSeeded();
-    act(() => result.current.setProfileDraft({ goalText: "I want to lose about ten pounds" }));
-    await act(async () => {
-      await result.current.interpretGoalFromText();
-    });
-
-    expect(state(result).pd.fitnessGoal).toBe("lose_weight_gradually");
-    expect(state(result).goalBusy).toBe(false);
-    expect(state(result).goalError).toBe("");
-  });
-
-  it("refuses to interpret an empty goal", async () => {
-    const { result } = await renderSeeded();
-    await act(async () => {
-      await result.current.interpretGoalFromText();
-    });
-    expect(state(result).goalError).toBe("Type a goal first, or pick one below.");
-  });
-
   it("saves the profile, recomputes targets and returns to the dashboard", async () => {
     const { result } = await renderSeeded();
     act(() =>

@@ -18,12 +18,10 @@ import {
   AI_ERRORS,
   validateClarify,
   validateEstimate,
-  validateGoal,
   validateRecommend,
   type ClarifyResult,
 } from "./ai-schema";
 import type {
-  FitnessGoal,
   FoodItem,
   MacroTotals,
   MealRecommendation,
@@ -78,18 +76,7 @@ async function callAi(route: string, payload: unknown): Promise<unknown> {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Interpret goal
-// ---------------------------------------------------------------------------
-
-export async function interpretGoal(text: string): Promise<FitnessGoal> {
-  if (text.includes(FAIL_TOKEN)) throw new Error(AI_ERRORS.unreadable);
-
-  const body = await callAi("goal", { text });
-  return validateGoal(body).goal;
-}
-
-// ---------------------------------------------------------------------------
-// 2. Clarification check
+// 1. Clarification check
 // ---------------------------------------------------------------------------
 
 export async function checkClarification(mealText: string): Promise<ClarifyResult> {
@@ -100,7 +87,7 @@ export async function checkClarification(mealText: string): Promise<ClarifyResul
 }
 
 // ---------------------------------------------------------------------------
-// 3. Estimate meal
+// 2. Estimate meal
 // ---------------------------------------------------------------------------
 
 export async function estimateMeal(input: {
@@ -130,7 +117,7 @@ export async function estimateMeal(input: {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Recommend / refine meal
+// 3. Recommend / refine meal
 // ---------------------------------------------------------------------------
 
 export async function recommendMeal(input: {

@@ -35,7 +35,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 
-import { AI_ERRORS, checkClarification, estimateMeal, interpretGoal, recommendMeal } from "./ai";
+import { AI_ERRORS, checkClarification, estimateMeal, recommendMeal } from "./ai";
 import {
   computeTargets,
   consumedOn,
@@ -81,8 +81,6 @@ export interface MacroState {
 
   // profile form draft (separate from the saved profile)
   pd: ProfileDraft;
-  goalBusy: boolean;
-  goalError: string;
   profileSaved: boolean;
   /** Per-field errors, shown only after a save has been attempted. */
   profileErrors: ProfileErrors;
@@ -189,8 +187,6 @@ function createInitialState(now: Date, saved: PersistedState | null): MacroState
     meals,
     unit,
     pd: profileToDraft(profile, unit),
-    goalBusy: false,
-    goalError: "",
     profileSaved: profile !== null,
     profileErrors: {},
     entryText: "",
@@ -562,25 +558,6 @@ export class MacroStore {
       };
     });
 
-  interpretGoalFromText = async (): Promise<void> => {
-    const s = this.state;
-    if (!s) return;
-
-    const text = s.pd.goalText.trim();
-    if (!text) {
-      this.set({ goalError: AI_ERRORS.emptyGoal });
-      return;
-    }
-
-    this.set({ goalBusy: true, goalError: "" });
-    try {
-      const goal = await interpretGoal(text);
-      this.update((st) => ({ pd: { ...st.pd, fitnessGoal: goal }, goalBusy: false }));
-    } catch (e) {
-      this.set({ goalBusy: false, goalError: errorMessage(e) });
-    }
-  };
-
   saveProfile = (): void => {
     const s0 = this.state;
     if (!s0) return;
@@ -757,7 +734,6 @@ export function MacroStoreProvider({ children }: { children: ReactNode }) {
       deleteMeal: store.deleteMeal,
       setProfileDraft: store.setProfileDraft,
       setUnit: store.setUnit,
-      interpretGoalFromText: store.interpretGoalFromText,
       saveProfile: store.saveProfile,
       setRecoFeedback: store.setRecoFeedback,
       getReco: store.getReco,

@@ -340,7 +340,7 @@ describe("draftToMetric", () => {
   it("converts an imperial draft, rounding kg to 1dp and cm to an integer", () => {
     expect(
       draftToMetric(
-        { age: "34", sex: "male", weight: "176", heightCm: "", heightFt: "5", heightIn: "10", activityLevel: "moderately_active", fitnessGoal: "gain_muscle_gradually", goalText: "", diet: "" },
+        { age: "34", sex: "male", weight: "176", heightCm: "", heightFt: "5", heightIn: "10", activityLevel: "moderately_active", fitnessGoal: "gain_muscle_gradually", diet: "" },
         "imperial",
       ),
     ).toEqual({ weightKg: 79.8, heightCm: 178 });
@@ -349,7 +349,7 @@ describe("draftToMetric", () => {
   it("passes a metric draft through, rounding the same way", () => {
     expect(
       draftToMetric(
-        { age: "34", sex: "male", weight: "80.25", heightCm: "178.6", heightFt: "", heightIn: "", activityLevel: "moderately_active", fitnessGoal: "gain_muscle_gradually", goalText: "", diet: "" },
+        { age: "34", sex: "male", weight: "80.25", heightCm: "178.6", heightFt: "", heightIn: "", activityLevel: "moderately_active", fitnessGoal: "gain_muscle_gradually", diet: "" },
         "metric",
       ),
     ).toEqual({ weightKg: 80.3, heightCm: 179 });
@@ -358,7 +358,7 @@ describe("draftToMetric", () => {
   it("treats blank fields as 0", () => {
     expect(
       draftToMetric(
-        { age: "", sex: "female", weight: "", heightCm: "", heightFt: "", heightIn: "", activityLevel: "lightly_active", fitnessGoal: "maintain_weight", goalText: "", diet: "" },
+        { age: "", sex: "female", weight: "", heightCm: "", heightFt: "", heightIn: "", activityLevel: "lightly_active", fitnessGoal: "maintain_weight", diet: "" },
         "metric",
       ),
     ).toEqual({ weightKg: 0, heightCm: 0 });
@@ -372,7 +372,6 @@ describe("profileToDraft", () => {
       sex: "male",
       activityLevel: "moderately_active",
       fitnessGoal: "gain_muscle_gradually",
-      goalText: "",
       diet: "no shellfish",
       weight: 176,
       heightFt: 5,
@@ -400,7 +399,6 @@ describe("profileToDraft", () => {
       heightIn: "",
       activityLevel: "lightly_active",
       fitnessGoal: "maintain_weight",
-      goalText: "",
       diet: "",
     });
   });
@@ -416,7 +414,6 @@ describe("validateProfileDraft", () => {
     heightIn: "",
     activityLevel: "moderately_active",
     fitnessGoal: "gain_muscle_gradually",
-    goalText: "",
     diet: "",
     ...over,
   });
@@ -530,7 +527,6 @@ describe("livePreviewProfile", () => {
     heightIn: "",
     activityLevel: "moderately_active",
     fitnessGoal: "gain_muscle_gradually",
-    goalText: "",
     diet: "",
   };
 
